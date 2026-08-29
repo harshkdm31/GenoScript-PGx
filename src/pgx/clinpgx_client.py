@@ -1,5 +1,8 @@
 import time
+from urllib import response
 import requests
+
+from src import data
 
 
 class ClinPGxClient:
@@ -75,4 +78,38 @@ class ClinPGxClient:
             "symbol": gene.get("symbol"),
             "name": gene.get("name"),
             "object_class": gene.get("objCls")
+        }
+
+    def get_drug(self, name):
+        """
+        Retrieve a drug/chemical record from ClinPGx by name.
+        """
+
+        params = {
+            "name": name,
+            "view": "min"
+        }
+
+        return self._get("chemical", params=params)
+
+    def get_drug_record(self, name):
+        """
+        Retrieve and normalize basic drug information
+        from ClinPGx.
+        """
+
+        response = self.get_drug(name)
+
+        data = response.get("data", [])
+
+        if not data:
+            return None
+
+        drug = data[0]
+
+        return {
+            "clinpgx_id": drug.get("id"),
+            "name": drug.get("name"),
+            "symbol": drug.get("symbol"),
+            "object_class": drug.get("objCls")
         }
