@@ -289,3 +289,22 @@ class ClinPGxClient:
             })
 
         return records
+
+    def get_guideline_annotations(
+        self,
+        gene_accession_id=None,
+        chemical_accession_id=None,
+        source=None,
+        view="min"
+    ):
+        params = {
+            "relatedGenes.accessionId": gene_accession_id,
+            "relatedChemicals.accessionId": chemical_accession_id,
+            "source": source,
+            "view": view
+        }
+
+        params = {key: value for key, value in params.items() if value is not None}
+
+        return self._get("guidelineAnnotation", params=params)
+    
