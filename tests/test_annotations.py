@@ -1,5 +1,6 @@
 from src.pgx.annotations import (
     normalize_chemical,
+    normalize_gene,
     normalize_guideline_annotation,
     normalize_variant_annotation,
 )
@@ -283,15 +284,111 @@ def test_normalize_chemical():
 
     assert normalized["raw"] == response
 
+def test_normalize_gene():
+    response = {
+        "objCls": "Gene",
+        "id": "PA126",
+        "symbol": "CYP2C9",
+        "name": (
+            "cytochrome P450 family 2 "
+            "subfamily C member 9"
+        ),
+        "alleleFile": "CYP2C9_allele_definition_table.xlsx",
+        "alleleFunctionSource": "CPIC",
+        "alleleType": "Named Alleles",
+        "amp": True,
+        "buildVersion": "GRCh38.p7",
+        "cbStart": "q23.33",
+        "cbStop": "q23.33",
+        "chr": {
+            "objCls": "Chromosome",
+            "id": "PA504",
+            "name": "chr10",
+        },
+        "chrStartPosB37": 96698350,
+        "chrStartPosB38": 94905867,
+        "chrStopPosB37": 96749486,
+        "chrStopPosB38": 94989395,
+        "cpicGene": True,
+        "hasNonStandardHaplotypes": False,
+        "hideHaplotypes": False,
+        "history": [],
+        "pharmVarGene": True,
+        "strand": "plus",
+        "vipId": "PA166169913",
+        "vipTier": "Tier 1",
+        "vipCitation": {
+            "id": 7160454,
+            "title": "Cytochrome P450 2C9-CYP2C9.",
+        },
+        "vipSummary": {
+            "id": 1448821553,
+            "html": (
+                "<p>CYP2C9 is one of the key pharmacogenes "
+                "involved in implementation of pharmacogenomics.</p>"
+            ),
+        },
+    }
+
+    normalized = normalize_gene(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "Gene"
+
+    assert normalized["clinpgx_id"] == "PA126"
+    assert normalized["symbol"] == "CYP2C9"
+
+    assert normalized["name"] == (
+        "cytochrome P450 family 2 "
+        "subfamily C member 9"
+    )
+
+    assert normalized["allele"]["file"] == (
+        "CYP2C9_allele_definition_table.xlsx"
+    )
+
+    assert normalized["allele"]["function_source"] == "CPIC"
+    assert normalized["allele"]["type"] == "Named Alleles"
+
+    assert normalized["pharmacogenomics"]["cpic_gene"] is True
+    assert normalized["pharmacogenomics"]["pharmvar_gene"] is True
+    assert normalized["pharmacogenomics"]["amp"] is True
+
+    assert normalized["genomic_location"]["build_version"] == "GRCh38.p7"
+
+    assert normalized["genomic_location"]["chromosome"]["clinpgx_id"] == (
+        "PA504"
+    )
+
+    assert normalized["genomic_location"]["chromosome"]["name"] == "chr10"
+
+    assert normalized["genomic_location"]["coordinates"]["grch37"]["start"] == (
+        96698350
+    )
+
+    assert normalized["genomic_location"]["coordinates"]["grch38"]["start"] == (
+        94905867
+    )
+
+    assert normalized["genomic_location"]["strand"] == "plus"
+
+    assert normalized["vip"]["id"] == "PA166169913"
+    assert normalized["vip"]["tier"] == "Tier 1"
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
     test_normalize_guideline_annotation()
     test_normalize_chemical()
+    test_normalize_gene()
 
+    
     print("=== NORMALIZATION TEST ===")
     print("Variant annotation normalization: PASSED")
     print("Variant drug annotation subtype: PASSED")
     print("Guideline annotation normalization: PASSED") 
     print("Chemical normalization: PASSED")
+    print("Gene normalization: PASSED")
     print("All normalization tests passed.")

@@ -237,3 +237,102 @@ def normalize_chemical(
 
         "raw": obj,
     }
+
+def normalize_gene(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx Gene object without inferring
+    pharmacogenomic meaning.
+    """
+
+    chromosome = obj.get("chr") or {}
+    vip_citation = obj.get("vipCitation") or {}
+    vip_summary = obj.get("vipSummary") or {}
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "Gene",
+
+        # -----------------------------------------------------
+        # Gene identity
+        # -----------------------------------------------------
+
+        "clinpgx_id": obj.get("id"),
+        "symbol": obj.get("symbol"),
+        "name": obj.get("name"),
+
+        # -----------------------------------------------------
+        # Allele / pharmacogenomic metadata
+        # -----------------------------------------------------
+
+        "allele": {
+            "file": obj.get("alleleFile"),
+            "function_source": obj.get("alleleFunctionSource"),
+            "type": obj.get("alleleType"),
+        },
+
+        "pharmacogenomics": {
+            "cpic_gene": obj.get("cpicGene"),
+            "pharmvar_gene": obj.get("pharmVarGene"),
+            "amp": obj.get("amp"),
+            "has_non_standard_haplotypes": obj.get(
+                "hasNonStandardHaplotypes"
+            ),
+            "hide_haplotypes": obj.get("hideHaplotypes"),
+        },
+
+        # -----------------------------------------------------
+        # Genomic location
+        # -----------------------------------------------------
+
+        "genomic_location": {
+            "build_version": obj.get("buildVersion"),
+
+            "chromosome": {
+                "clinpgx_id": chromosome.get("id"),
+                "name": chromosome.get("name"),
+            },
+
+            "cytoband": {
+                "start": obj.get("cbStart"),
+                "stop": obj.get("cbStop"),
+            },
+
+            "coordinates": {
+                "grch37": {
+                    "start": obj.get("chrStartPosB37"),
+                    "stop": obj.get("chrStopPosB37"),
+                },
+                "grch38": {
+                    "start": obj.get("chrStartPosB38"),
+                    "stop": obj.get("chrStopPosB38"),
+                },
+            },
+
+            "strand": obj.get("strand"),
+        },
+
+        # -----------------------------------------------------
+        # VIP / curated information
+        # -----------------------------------------------------
+
+        "vip": {
+            "id": obj.get("vipId"),
+            "tier": obj.get("vipTier"),
+            "citation": vip_citation,
+            "summary": vip_summary,
+        },
+
+        # -----------------------------------------------------
+        # History
+        # -----------------------------------------------------
+
+        "history": obj.get("history") or [],
+
+        # -----------------------------------------------------
+        # Preserve original ClinPGx object
+        # -----------------------------------------------------
+
+        "raw": obj,
+    }
