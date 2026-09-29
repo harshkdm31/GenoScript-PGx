@@ -208,3 +208,32 @@ def normalize_guideline_annotation(
 
         "raw": obj,
     }
+
+def normalize_chemical(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx Chemical object without
+    inferring pharmacological meaning.
+    """
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "Chemical",
+
+        "clinpgx_id": obj.get("id"),
+        "name": obj.get("name"),
+
+        "inchi": obj.get("inChi"),
+        "smiles": obj.get("smiles"),
+
+        "pediatric": obj.get("pediatric"),
+
+        "types": [
+            item
+            for item in (obj.get("types") or [])
+            if item is not None
+        ],
+
+        "raw": obj,
+    }

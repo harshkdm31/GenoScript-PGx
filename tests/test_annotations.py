@@ -1,4 +1,5 @@
 from src.pgx.annotations import (
+    normalize_chemical,
     normalize_guideline_annotation,
     normalize_variant_annotation,
 )
@@ -250,13 +251,47 @@ def test_normalize_guideline_annotation():
 
     assert normalized["raw"] == response
 
+def test_normalize_chemical():
+    response = {
+        "objCls": "Chemical",
+        "id": "PA451906",
+        "name": "warfarin",
+        "inChi": (
+            "InChI=1S/C19H16O4/c1-12(20)11-15(13-7-3-2-4-8-13)17-18(21)"
+            "14-9-5-6-10-16(14)23-19(17)22/h2-10,15,22H,1H2,1H3"
+        ),
+        "pediatric": True,
+        "smiles": "CC(=O)CC(C1=CC=CC=C1)C2=C(OC3=CC=CC=C32)O",
+        "types": [
+            "Drug"
+        ],
+    }
+
+    normalized = normalize_chemical(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "Chemical"
+
+    assert normalized["clinpgx_id"] == "PA451906"
+    assert normalized["name"] == "warfarin"
+
+    assert normalized["inchi"] == response["inChi"]
+    assert normalized["smiles"] == response["smiles"]
+
+    assert normalized["pediatric"] is True
+    assert normalized["types"] == ["Drug"]
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
     test_normalize_guideline_annotation()
+    test_normalize_chemical()
 
     print("=== NORMALIZATION TEST ===")
     print("Variant annotation normalization: PASSED")
     print("Variant drug annotation subtype: PASSED")
     print("Guideline annotation normalization: PASSED") 
+    print("Chemical normalization: PASSED")
     print("All normalization tests passed.")
