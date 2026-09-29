@@ -402,3 +402,229 @@ def normalize_variant(
 
         "raw": obj,
     }
+
+def normalize_summary_annotation(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx Summary Annotation without
+    inferring pharmacogenomic meaning.
+
+    This preserves the structured relationships supplied by
+    ClinPGx, including related chemicals, guidelines, and
+    labels.
+    """
+
+    location = obj.get("location") or {}
+
+    # ---------------------------------------------------------
+    # Gene records
+    # ---------------------------------------------------------
+
+    gene_records = [
+        {
+            "obj_cls": gene.get("objCls"),
+            "clinpgx_id": gene.get("id"),
+            "symbol": gene.get("symbol"),
+            "name": gene.get("name"),
+        }
+        for gene in (location.get("genes") or [])
+        if isinstance(gene, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Haplotype records
+    # ---------------------------------------------------------
+
+    haplotype_records = [
+        {
+            "obj_cls": haplotype.get("objCls"),
+            "clinpgx_id": haplotype.get("id"),
+            "symbol": haplotype.get("symbol"),
+            "name": haplotype.get("name"),
+        }
+        for haplotype in (location.get("haplotypes") or [])
+        if isinstance(haplotype, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Linked objects
+    # ---------------------------------------------------------
+
+    linked_objects = [
+        {
+            "obj_cls": linked.get("objCls"),
+            "clinpgx_id": linked.get("id"),
+            "symbol": linked.get("symbol"),
+            "name": linked.get("name"),
+        }
+        for linked in (location.get("linkedObjects") or [])
+        if isinstance(linked, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Variant
+    # ---------------------------------------------------------
+
+    variant = location.get("variant") or {}
+
+    variant_record = (
+        {
+            "obj_cls": variant.get("objCls"),
+            "clinpgx_id": variant.get("id"),
+            "symbol": variant.get("symbol"),
+            "name": variant.get("name"),
+        }
+        if isinstance(variant, dict) and variant
+        else None
+    )
+
+    # ---------------------------------------------------------
+    # Reference sequence cross-reference
+    # ---------------------------------------------------------
+
+    refseq = location.get("refSeqCrossReference") or {}
+
+    refseq_record = (
+        {
+            "clinpgx_id": refseq.get("id"),
+            "resource": refseq.get("resource"),
+            "resource_id": refseq.get("resourceId"),
+            "url": refseq.get("_url"),
+        }
+        if isinstance(refseq, dict) and refseq
+        else None
+    )
+
+    # ---------------------------------------------------------
+    # Related chemicals
+    # ---------------------------------------------------------
+
+    related_chemicals = [
+        {
+            "obj_cls": chemical.get("objCls"),
+            "clinpgx_id": chemical.get("id"),
+            "name": chemical.get("name"),
+        }
+        for chemical in (obj.get("relatedChemicals") or [])
+        if isinstance(chemical, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Related guidelines
+    # ---------------------------------------------------------
+
+    related_guidelines = [
+        {
+            "obj_cls": guideline.get("objCls"),
+            "clinpgx_id": guideline.get("id"),
+            "name": guideline.get("name"),
+        }
+        for guideline in (obj.get("relatedGuidelines") or [])
+        if isinstance(guideline, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Related labels
+    # ---------------------------------------------------------
+
+    related_labels = [
+        {
+            "obj_cls": label.get("objCls"),
+            "clinpgx_id": label.get("id"),
+            "name": label.get("name"),
+        }
+        for label in (obj.get("relatedLabels") or [])
+        if isinstance(label, dict)
+    ]
+
+    # ---------------------------------------------------------
+    # Return normalized representation
+    # ---------------------------------------------------------
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "SummaryAnnotation",
+
+        # -----------------------------------------------------
+        # Identity
+        # -----------------------------------------------------
+
+        "clinpgx_id": obj.get("id"),
+        "accession_id": obj.get("accessionId"),
+        "name": obj.get("name"),
+
+        # -----------------------------------------------------
+        # Evidence
+        # -----------------------------------------------------
+
+        "level_of_evidence": {
+            "clinpgx_id": (
+                obj.get("levelOfEvidence") or {}
+            ).get("id"),
+            "resource": (
+                obj.get("levelOfEvidence") or {}
+            ).get("resource"),
+            "term": (
+                obj.get("levelOfEvidence") or {}
+            ).get("term"),
+            "term_id": (
+                obj.get("levelOfEvidence") or {}
+            ).get("termId"),
+        },
+
+        # -----------------------------------------------------
+        # Location
+        # -----------------------------------------------------
+
+        "location": {
+            "clinpgx_id": location.get("id"),
+            "build_version": location.get("buildVersion"),
+            "chromosome_id": location.get("chromosomeId"),
+            "chromosome_name": location.get("chromosomeName"),
+            "copy_number": location.get("copyNumber"),
+            "display_name": location.get("displayName"),
+            "gp_position": location.get("gpPosition"),
+            "refseq_position": location.get("refSeqPosition"),
+            "rsid": location.get("rsid"),
+            "tag_gene": location.get("tagGene"),
+            "type": location.get("type"),
+
+            "genes": gene_records,
+            "haplotypes": haplotype_records,
+            "diplotypes": location.get("diplotypes") or [],
+            "linked_objects": linked_objects,
+
+            "variant": variant_record,
+            "refseq_cross_reference": refseq_record,
+        },
+
+        # -----------------------------------------------------
+        # Explicit ClinPGx relationships
+        # -----------------------------------------------------
+
+        "related_chemicals": related_chemicals,
+        "related_chemicals_logic": obj.get(
+            "relatedChemicalsLogic"
+        ),
+
+        "related_guidelines": related_guidelines,
+
+        "related_labels": related_labels,
+
+        # -----------------------------------------------------
+        # Annotation categories
+        # -----------------------------------------------------
+
+        "types": [
+            item
+            for item in (obj.get("types") or [])
+            if item is not None
+        ],
+
+        # -----------------------------------------------------
+        # Preserve original ClinPGx object
+        # -----------------------------------------------------
+
+        "raw": obj,
+    }

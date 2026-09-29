@@ -2,6 +2,7 @@ from src.pgx.annotations import (
     normalize_chemical,
     normalize_gene,
     normalize_guideline_annotation,
+    normalize_summary_annotation,
     normalize_variant,
     normalize_variant_annotation,
 )
@@ -421,6 +422,341 @@ def test_normalize_variant():
 
     assert normalized["raw"] == response
 
+def test_normalize_summary_annotation_snp():
+    response = {
+        "id": 1043858892,
+        "accessionId": "PA166134805",
+        "levelOfEvidence": {
+            "id": 827923056,
+            "resource": "Level of Evidence",
+            "term": "3",
+            "termId": "levelsOfEvidence:827923056",
+        },
+        "location": {
+            "id": 1451289420,
+            "buildVersion": "GRCh38.p7",
+            "chromosomeId": "PA504",
+            "chromosomeName": "chr10",
+            "copyNumber": "1",
+            "diplotypes": [],
+            "displayName": "rs7089580",
+            "genes": [
+                {
+                    "objCls": "Gene",
+                    "id": "PA126",
+                    "symbol": "CYP2C9",
+                    "name": (
+                        "cytochrome P450 family 2 "
+                        "subfamily C member 9"
+                    ),
+                }
+            ],
+            "gpPosition": 94945466,
+            "haplotypes": [],
+            "linkedObjects": [
+                {
+                    "objCls": "Variant",
+                    "id": "PA166154078",
+                    "symbol": "rs7089580",
+                    "name": "rs7089580",
+                }
+            ],
+            "refSeqCrossReference": {
+                "id": 1446906616,
+                "resource": "RefSeq DNA",
+                "resourceId": "NC_000010.11",
+                "_url": (
+                    "https://www.ncbi.nlm.nih.gov/"
+                    "nuccore/NC_000010.11"
+                ),
+            },
+            "refSeqPosition": 94945466,
+            "rsid": "rs7089580",
+            "tagGene": False,
+            "type": "SNP",
+            "variant": {
+                "objCls": "Variant",
+                "id": "PA166154078",
+                "symbol": "rs7089580",
+                "name": "rs7089580",
+            },
+        },
+        "name": (
+            "rs7089580 (CYP2C9); "
+            "warfarin (level 3 Dosage)"
+        ),
+        "relatedChemicals": [
+            {
+                "objCls": "Chemical",
+                "id": "PA451906",
+                "name": "warfarin",
+            }
+        ],
+        "relatedChemicalsLogic": "Or",
+        "relatedGuidelines": [],
+        "relatedLabels": [],
+        "types": ["Dosage"],
+    }
+
+    normalized = normalize_summary_annotation(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "SummaryAnnotation"
+
+    assert normalized["clinpgx_id"] == 1043858892
+    assert normalized["accession_id"] == "PA166134805"
+
+    assert normalized["level_of_evidence"]["term"] == "3"
+
+    assert normalized["location"]["type"] == "SNP"
+    assert normalized["location"]["rsid"] == "rs7089580"
+
+    assert normalized["location"]["genes"][0]["symbol"] == "CYP2C9"
+
+    assert normalized["location"]["variant"]["clinpgx_id"] == (
+        "PA166154078"
+    )
+
+    assert normalized["related_chemicals"][0]["clinpgx_id"] == (
+        "PA451906"
+    )
+    assert normalized["related_chemicals"][0]["name"] == "warfarin"
+
+    assert normalized["related_chemicals_logic"] == "Or"
+
+    assert normalized["related_guidelines"] == []
+    assert normalized["related_labels"] == []
+
+    assert normalized["types"] == ["Dosage"]
+
+    assert normalized["raw"] == response
+
+def test_normalize_summary_annotation_haplotype():
+    response = {
+        "id": 981238341,
+        "accessionId": "PA166134599",
+        "levelOfEvidence": {
+            "id": 827923052,
+            "resource": "Level of Evidence",
+            "term": "1A",
+            "termId": "levelsOfEvidence:827923052",
+        },
+        "location": {
+            "id": 1451516068,
+            "copyNumber": "1",
+            "diplotypes": [],
+            "displayName": (
+                "CYP2C9*1, CYP2C9*2, CYP2C9*3, "
+                "CYP2C9*4, CYP2C9*5, CYP2C9*6, "
+                "CYP2C9*8, CYP2C9*11"
+            ),
+            "genes": [
+                {
+                    "objCls": "Gene",
+                    "id": "PA126",
+                    "symbol": "CYP2C9",
+                    "name": (
+                        "cytochrome P450 family 2 "
+                        "subfamily C member 9"
+                    ),
+                }
+            ],
+            "gpPosition": -1,
+            "haplotypes": [
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816542",
+                    "symbol": "CYP2C9*1",
+                    "name": "*1",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816543",
+                    "symbol": "CYP2C9*2",
+                    "name": "*2",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816544",
+                    "symbol": "CYP2C9*3",
+                    "name": "*3",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816545",
+                    "symbol": "CYP2C9*4",
+                    "name": "*4",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816546",
+                    "symbol": "CYP2C9*5",
+                    "name": "*5",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816547",
+                    "symbol": "CYP2C9*6",
+                    "name": "*6",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816549",
+                    "symbol": "CYP2C9*8",
+                    "name": "*8",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816552",
+                    "symbol": "CYP2C9*11",
+                    "name": "*11",
+                },
+            ],
+            "linkedObjects": [
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816542",
+                    "symbol": "CYP2C9*1",
+                    "name": "*1",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816552",
+                    "symbol": "CYP2C9*11",
+                    "name": "*11",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816543",
+                    "symbol": "CYP2C9*2",
+                    "name": "*2",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816544",
+                    "symbol": "CYP2C9*3",
+                    "name": "*3",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816545",
+                    "symbol": "CYP2C9*4",
+                    "name": "*4",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816546",
+                    "symbol": "CYP2C9*5",
+                    "name": "*5",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816547",
+                    "symbol": "CYP2C9*6",
+                    "name": "*6",
+                },
+                {
+                    "objCls": "Haplotype",
+                    "id": "PA165816549",
+                    "symbol": "CYP2C9*8",
+                    "name": "*8",
+                },
+            ],
+            "refSeqPosition": -1,
+            "tagGene": False,
+            "type": "haplotype",
+        },
+        "name": (
+            "CYP2C9*1, CYP2C9*2, CYP2C9*3, "
+            "CYP2C9*4, CYP2C9*5, CYP2C9*6, "
+            "CYP2C9*8, CYP2C9*11; warfarin; "
+            "Cardiovascular Diseases (level 1A Dosage)"
+        ),
+        "relatedChemicals": [
+            {
+                "objCls": "Chemical",
+                "id": "PA451906",
+                "name": "warfarin",
+            }
+        ],
+        "relatedChemicalsLogic": "Or",
+        "relatedGuidelines": [
+            {
+                "objCls": "Guideline Annotation",
+                "id": "PA166104949",
+                "name": (
+                    "Annotation of CPIC Guideline for warfarin "
+                    "and CYP2C9, CYP4F2, VKORC1"
+                ),
+            },
+            {
+                "objCls": "Guideline Annotation",
+                "id": "PA166182842",
+                "name": (
+                    "Annotation of DPWG Guideline for warfarin "
+                    "and CYP2C9"
+                ),
+            },
+        ],
+        "relatedLabels": [
+            {
+                "objCls": "Label Annotation",
+                "id": "PA166104776",
+                "name": (
+                    "Annotation of FDA Label for warfarin "
+                    "and CYP2C9, VKORC1"
+                ),
+            }
+        ],
+        "types": ["Dosage"],
+    }
+
+    normalized = normalize_summary_annotation(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "SummaryAnnotation"
+
+    assert normalized["clinpgx_id"] == 981238341
+    assert normalized["accession_id"] == "PA166134599"
+
+    assert normalized["level_of_evidence"]["term"] == "1A"
+
+    assert normalized["location"]["type"] == "haplotype"
+
+    assert normalized["location"]["variant"] is None
+
+    assert len(normalized["location"]["haplotypes"]) == 8
+
+    assert normalized["location"]["haplotypes"][0]["symbol"] == (
+        "CYP2C9*1"
+    )
+
+    assert normalized["location"]["haplotypes"][7]["symbol"] == (
+        "CYP2C9*11"
+    )
+
+    assert normalized["related_chemicals"][0]["name"] == "warfarin"
+
+    assert len(normalized["related_guidelines"]) == 2
+
+    assert normalized["related_guidelines"][0]["clinpgx_id"] == (
+        "PA166104949"
+    )
+
+    assert normalized["related_guidelines"][1]["clinpgx_id"] == (
+        "PA166182842"
+    )
+
+    assert len(normalized["related_labels"]) == 1
+
+    assert normalized["related_labels"][0]["clinpgx_id"] == (
+        "PA166104776"
+    )
+
+    assert normalized["types"] == ["Dosage"]
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
@@ -428,6 +764,8 @@ if __name__ == "__main__":
     test_normalize_chemical()
     test_normalize_gene()
     test_normalize_variant()
+    test_normalize_summary_annotation_snp()
+    test_normalize_summary_annotation_haplotype()
 
     
     print("=== NORMALIZATION TEST ===")
@@ -437,4 +775,6 @@ if __name__ == "__main__":
     print("Chemical normalization: PASSED")
     print("Gene normalization: PASSED")
     print("Variant normalization: PASSED")
+    print("Summary annotation SNP normalization: PASSED")
+    print("Summary annotation haplotype normalization: PASSED")
     print("All normalization tests passed.")
