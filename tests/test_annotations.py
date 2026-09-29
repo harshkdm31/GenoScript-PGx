@@ -1,5 +1,7 @@
-from src.pgx.annotations import normalize_variant_annotation
-
+from src.pgx.annotations import (
+    normalize_guideline_annotation,
+    normalize_variant_annotation,
+)
 
 def test_normalize_variant_annotation():
     response = {
@@ -221,12 +223,40 @@ def test_normalize_variant_drug_subtype():
 
     assert normalized["raw"] == response
 
+def test_normalize_guideline_annotation():
+    response = {
+        "objCls": "Guideline Annotation",
+        "id": "PA166104949",
+        "name": (
+            "Annotation of CPIC Guideline for warfarin and "
+            "CYP2C9, CYP4F2, VKORC1"
+        ),
+        "crossReferences": [],
+    }
+
+    normalized = normalize_guideline_annotation(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "GuidelineAnnotation"
+
+    assert normalized["clinpgx_id"] == "PA166104949"
+
+    assert normalized["name"] == (
+        "Annotation of CPIC Guideline for warfarin and "
+        "CYP2C9, CYP4F2, VKORC1"
+    )
+
+    assert normalized["cross_references"] == []
+
+    assert normalized["raw"] == response
 
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
+    test_normalize_guideline_annotation()
 
     print("=== NORMALIZATION TEST ===")
     print("Variant annotation normalization: PASSED")
     print("Variant drug annotation subtype: PASSED")
+    print("Guideline annotation normalization: PASSED") 
     print("All normalization tests passed.")

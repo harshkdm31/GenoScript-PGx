@@ -185,3 +185,26 @@ def normalize_variant_annotation(
 
         "raw": obj,
     }
+
+def normalize_guideline_annotation(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx guideline annotation without
+    inferring clinical recommendations.
+
+    This function preserves only information explicitly
+    supplied by the ClinPGx Guideline Annotation object.
+    """
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "GuidelineAnnotation",
+
+        "clinpgx_id": obj.get("id"),
+        "name": obj.get("name"),
+
+        "cross_references": obj.get("crossReferences") or [],
+
+        "raw": obj,
+    }
