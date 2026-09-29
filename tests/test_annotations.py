@@ -2,6 +2,7 @@ from src.pgx.annotations import (
     normalize_chemical,
     normalize_gene,
     normalize_guideline_annotation,
+    normalize_variant,
     normalize_variant_annotation,
 )
 
@@ -377,12 +378,56 @@ def test_normalize_gene():
 
     assert normalized["raw"] == response
 
+def test_normalize_variant():
+    response = {
+        "objCls": "Variant",
+        "id": "PA166154078",
+        "symbol": "rs7089580",
+        "name": "rs7089580",
+        "changeClassification": "Intronic",
+        "history": [],
+        "lastUpdatedFromDbsnp": "2020-06-18T22:09:59.799459",
+        "obsolete": False,
+        "rare": False,
+        "raritySource": "gnomAD v4",
+        "terms": [],
+        "type": "SNP",
+    }
+
+    normalized = normalize_variant(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "Variant"
+
+    assert normalized["clinpgx_id"] == "PA166154078"
+    assert normalized["symbol"] == "rs7089580"
+    assert normalized["name"] == "rs7089580"
+
+    assert normalized["classification"]["change"] == "Intronic"
+    assert normalized["classification"]["type"] == "SNP"
+
+    assert normalized["database"]["last_updated_from_dbsnp"] == (
+        "2020-06-18T22:09:59.799459"
+    )
+
+    assert normalized["database"]["rarity_source"] == "gnomAD v4"
+
+    assert normalized["population"]["rare"] is False
+
+    assert normalized["status"]["obsolete"] is False
+
+    assert normalized["terms"] == []
+    assert normalized["history"] == []
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
     test_normalize_guideline_annotation()
     test_normalize_chemical()
     test_normalize_gene()
+    test_normalize_variant()
 
     
     print("=== NORMALIZATION TEST ===")
@@ -391,4 +436,5 @@ if __name__ == "__main__":
     print("Guideline annotation normalization: PASSED") 
     print("Chemical normalization: PASSED")
     print("Gene normalization: PASSED")
+    print("Variant normalization: PASSED")
     print("All normalization tests passed.")

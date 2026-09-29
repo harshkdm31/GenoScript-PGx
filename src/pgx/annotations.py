@@ -336,3 +336,69 @@ def normalize_gene(
 
         "raw": obj,
     }
+
+def normalize_variant(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx Variant object without inferring
+    pharmacogenomic meaning.
+    """
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "Variant",
+
+        # -----------------------------------------------------
+        # Variant identity
+        # -----------------------------------------------------
+
+        "clinpgx_id": obj.get("id"),
+        "symbol": obj.get("symbol"),
+        "name": obj.get("name"),
+
+        # -----------------------------------------------------
+        # Variant classification
+        # -----------------------------------------------------
+
+        "classification": {
+            "change": obj.get("changeClassification"),
+            "type": obj.get("type"),
+        },
+
+        # -----------------------------------------------------
+        # Database / population metadata
+        # -----------------------------------------------------
+
+        "database": {
+            "last_updated_from_dbsnp": obj.get(
+                "lastUpdatedFromDbsnp"
+            ),
+            "rarity_source": obj.get("raritySource"),
+        },
+
+        "population": {
+            "rare": obj.get("rare"),
+        },
+
+        # -----------------------------------------------------
+        # Status
+        # -----------------------------------------------------
+
+        "status": {
+            "obsolete": obj.get("obsolete"),
+        },
+
+        # -----------------------------------------------------
+        # Terms and history
+        # -----------------------------------------------------
+
+        "terms": obj.get("terms") or [],
+        "history": obj.get("history") or [],
+
+        # -----------------------------------------------------
+        # Preserve original ClinPGx object
+        # -----------------------------------------------------
+
+        "raw": obj,
+    }
