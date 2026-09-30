@@ -227,32 +227,235 @@ def test_normalize_variant_drug_subtype():
 
     assert normalized["raw"] == response
 
-def test_normalize_guideline_annotation():
-    response = {
+def test_guideline_annotation_normalization():
+    sample = {
         "objCls": "Guideline Annotation",
-        "id": "PA166104949",
-        "name": (
-            "Annotation of CPIC Guideline for warfarin and "
-            "CYP2C9, CYP4F2, VKORC1"
-        ),
+        "id": "PA166182842",
+        "name": "Annotation of DPWG Guideline for warfarin and CYP2C9",
+
+        "alternateDrugAvailable": False,
+        "cancerGenome": False,
+        "dosingInformation": True,
+        "hasTestingInfo": False,
+        "otherPrescribingGuidance": False,
+        "pediatric": False,
+        "recommendation": True,
+
+        "source": "DPWG",
+        "version": 3,
+
+        "relatedAlleles": [],
+
+        "relatedChemicals": [
+            {
+                "objCls": "Chemical",
+                "id": "PA451906",
+                "name": "warfarin",
+                "version": 21,
+            }
+        ],
+
+        "relatedGenes": [
+            {
+                "objCls": "Gene",
+                "id": "PA126",
+                "symbol": "CYP2C9",
+                "name": "cytochrome P450 family 2 subfamily C member 9",
+                "version": 7877,
+            }
+        ],
+
+        "summaryMarkdown": {
+            "id": 1450415238,
+            "html": "<p>Reduce warfarin dose in CYP2C9 poor and intermediate metabolizers.</p>",
+            "version": 3,
+        },
+
+        "textMarkdown": {
+            "id": 1450415239,
+            "html": "<h3>November 2018 Guideline</h3>",
+            "version": 3,
+        },
+
+        "pediatricMarkdown": None,
+
+        "literature": [
+            {
+                "id": 1450415575,
+                "title": "Example DPWG literature",
+                "_sameAs": "https://example.com",
+                "crossReferences": [
+                    {
+                        "id": 1001,
+                        "resource": "URL",
+                        "resourceId": "https://example.com",
+                        "_url": "https://example.com",
+                    }
+                ],
+                "objCls": "Literature",
+                "terms": [
+                    {
+                        "id": 2001,
+                        "resource": "PMID",
+                        "term": "warfarin",
+                        "termId": "12345678",
+                    }
+                ],
+                "type": "Literature",
+            }
+        ],
+
+        "history": [
+            {
+                "id": 1450415240,
+                "date": "2019-05-27T00:00:00-07:00",
+                "description": "Annotation current with November 2018 DPWG Guideline release",
+                "type": "Create",
+                "version": 0,
+            }
+        ],
+
+        "terms": [],
+
         "crossReferences": [],
+
+        "descriptiveVideoId": None,
     }
 
-    normalized = normalize_guideline_annotation(response)
+    normalized = normalize_guideline_annotation(sample)
+
+    # -----------------------------------------------------
+    # Core identity
+    # -----------------------------------------------------
 
     assert normalized["source"] == "ClinPGx"
     assert normalized["object_type"] == "GuidelineAnnotation"
-
-    assert normalized["clinpgx_id"] == "PA166104949"
-
+    assert normalized["clinpgx_id"] == "PA166182842"
     assert normalized["name"] == (
-        "Annotation of CPIC Guideline for warfarin and "
-        "CYP2C9, CYP4F2, VKORC1"
+        "Annotation of DPWG Guideline for warfarin and CYP2C9"
     )
 
-    assert normalized["cross_references"] == []
+    # -----------------------------------------------------
+    # Source metadata
+    # -----------------------------------------------------
 
-    assert normalized["raw"] == response
+    assert normalized["source_organization"] == "DPWG"
+    assert normalized["version"] == 3
+
+    # -----------------------------------------------------
+    # Flags
+    # -----------------------------------------------------
+
+    assert normalized["flags"]["alternate_drug_available"] is False
+    assert normalized["flags"]["cancer_genome"] is False
+    assert normalized["flags"]["dosing_information"] is True
+    assert normalized["flags"]["has_testing_info"] is False
+    assert normalized["flags"]["other_prescribing_guidance"] is False
+    assert normalized["flags"]["pediatric"] is False
+    assert normalized["flags"]["has_recommendation"] is True
+
+    # -----------------------------------------------------
+    # Related chemicals
+    # -----------------------------------------------------
+
+    assert len(normalized["related_chemicals"]) == 1
+    assert normalized["related_chemicals"][0]["object_class"] == "Chemical"
+    assert normalized["related_chemicals"][0]["clinpgx_id"] == "PA451906"
+    assert normalized["related_chemicals"][0]["name"] == "warfarin"
+    assert normalized["related_chemicals"][0]["version"] == 21
+
+    # -----------------------------------------------------
+    # Related genes
+    # -----------------------------------------------------
+
+    assert len(normalized["related_genes"]) == 1
+    assert normalized["related_genes"][0]["object_class"] == "Gene"
+    assert normalized["related_genes"][0]["clinpgx_id"] == "PA126"
+    assert normalized["related_genes"][0]["symbol"] == "CYP2C9"
+    assert normalized["related_genes"][0]["name"] == (
+        "cytochrome P450 family 2 subfamily C member 9"
+    )
+    assert normalized["related_genes"][0]["version"] == 7877
+
+    # -----------------------------------------------------
+    # Related alleles
+    # -----------------------------------------------------
+
+    assert normalized["related_alleles"] == []
+
+    # -----------------------------------------------------
+    # Summary Markdown
+    # -----------------------------------------------------
+
+    assert normalized["summary_markdown"]["clinpgx_id"] == 1450415238
+    assert normalized["summary_markdown"]["html"] is not None
+    assert normalized["summary_markdown"]["version"] == 3
+
+    # -----------------------------------------------------
+    # Text Markdown
+    # -----------------------------------------------------
+
+    assert normalized["text_markdown"]["clinpgx_id"] == 1450415239
+    assert normalized["text_markdown"]["html"] is not None
+    assert normalized["text_markdown"]["version"] == 3
+
+    # -----------------------------------------------------
+    # Pediatric Markdown
+    # -----------------------------------------------------
+
+    assert normalized["pediatric_markdown"] is None
+
+    # -----------------------------------------------------
+    # Literature
+    # -----------------------------------------------------
+
+    assert len(normalized["literature"]) == 1
+
+    literature = normalized["literature"][0]
+
+    assert literature["clinpgx_id"] == 1450415575
+    assert literature["title"] == "Example DPWG literature"
+    assert literature["same_as"] == "https://example.com"
+    assert literature["object_class"] == "Literature"
+    assert literature["type"] == "Literature"
+
+    assert len(literature["cross_references"]) == 1
+    assert literature["cross_references"][0]["resource"] == "URL"
+    assert literature["cross_references"][0]["resource_id"] == (
+        "https://example.com"
+    )
+
+    assert len(literature["terms"]) == 1
+    assert literature["terms"][0]["resource"] == "PMID"
+    assert literature["terms"][0]["term"] == "warfarin"
+    assert literature["terms"][0]["term_id"] == "12345678"
+
+    # -----------------------------------------------------
+    # History
+    # -----------------------------------------------------
+
+    assert len(normalized["history"]) == 1
+
+    history = normalized["history"][0]
+
+    assert history["clinpgx_id"] == 1450415240
+    assert history["date"] == "2019-05-27T00:00:00-07:00"
+    assert history["type"] == "Create"
+    assert history["version"] == 0
+
+    # -----------------------------------------------------
+    # Other metadata
+    # -----------------------------------------------------
+
+    assert normalized["terms"] == []
+    assert normalized["cross_references"] == []
+    assert normalized["descriptive_video_id"] is None
+
+    # -----------------------------------------------------
+    # Raw source preservation
+    # -----------------------------------------------------
+
+    assert normalized["raw"] == sample
 
 def test_normalize_chemical():
     response = {
@@ -760,7 +963,7 @@ def test_normalize_summary_annotation_haplotype():
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
-    test_normalize_guideline_annotation()
+    test_guideline_annotation_normalization()
     test_normalize_chemical()
     test_normalize_gene()
     test_normalize_variant()

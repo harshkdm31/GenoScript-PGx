@@ -186,26 +186,158 @@ def normalize_variant_annotation(
         "raw": obj,
     }
 
-def normalize_guideline_annotation(
-    obj: dict[str, Any],
-) -> dict[str, Any]:
+def normalize_guideline_annotation(obj: dict) -> dict:
     """
-    Normalize a ClinPGx guideline annotation without
-    inferring clinical recommendations.
+    Normalize a ClinPGx Guideline Annotation object.
 
-    This function preserves only information explicitly
-    supplied by the ClinPGx Guideline Annotation object.
+    The normalizer preserves ClinPGx source structure and does not attempt
+    to interpret recommendation text or extract relationships from free text.
     """
+
+    def normalize_related_objects(items):
+        normalized = []
+
+        for item in items or []:
+            normalized.append(
+                {
+                    "object_class": item.get("objCls"),
+                    "clinpgx_id": item.get("id"),
+                    "symbol": item.get("symbol"),
+                    "name": item.get("name"),
+                    "version": item.get("version"),
+                }
+            )
+
+        return normalized
+
+    def normalize_markdown(markdown):
+        if not markdown:
+            return None
+
+        return {
+            "clinpgx_id": markdown.get("id"),
+            "html": markdown.get("html"),
+            "version": markdown.get("version"),
+        }
+
+    def normalize_literature(items):
+        normalized = []
+
+        for item in items or []:
+            normalized_cross_references = []
+
+            for ref in item.get("crossReferences") or []:
+                normalized_cross_references.append(
+                    {
+                        "clinpgx_id": ref.get("id"),
+                        "resource": ref.get("resource"),
+                        "resource_id": ref.get("resourceId"),
+                        "url": ref.get("_url"),
+                    }
+                )
+
+            normalized_terms = []
+
+            for term in item.get("terms") or []:
+                normalized_terms.append(
+                    {
+                        "clinpgx_id": term.get("id"),
+                        "resource": term.get("resource"),
+                        "term": term.get("term"),
+                        "term_id": term.get("termId"),
+                    }
+                )
+
+            normalized.append(
+                {
+                    "clinpgx_id": item.get("id"),
+                    "title": item.get("title"),
+                    "same_as": item.get("_sameAs"),
+                    "publication_date": item.get("pubDate"),
+                    "cross_references": normalized_cross_references,
+                    "terms": normalized_terms,
+                    "object_class": item.get("objCls"),
+                    "type": item.get("type"),
+                }
+            )
+
+        return normalized
+
+    def normalize_history(items):
+        normalized = []
+
+        for item in items or []:
+            normalized.append(
+                {
+                    "clinpgx_id": item.get("id"),
+                    "date": item.get("date"),
+                    "description": item.get("description"),
+                    "type": item.get("type"),
+                    "version": item.get("version"),
+                }
+            )
+
+        return normalized
 
     return {
         "source": "ClinPGx",
         "object_type": "GuidelineAnnotation",
 
+        # Identity
         "clinpgx_id": obj.get("id"),
         "name": obj.get("name"),
+        "source_organization": obj.get("source"),
+        "version": obj.get("version"),
 
+        # Capability / availability flags
+        "flags": {
+            "alternate_drug_available": obj.get("alternateDrugAvailable"),
+            "cancer_genome": obj.get("cancerGenome"),
+            "dosing_information": obj.get("dosingInformation"),
+            "has_testing_info": obj.get("hasTestingInfo"),
+            "other_prescribing_guidance": obj.get(
+                "otherPrescribingGuidance"
+            ),
+            "pediatric": obj.get("pediatric"),
+            "has_recommendation": obj.get("recommendation"),
+        },
+
+        # Explicit ClinPGx relationships
+        "related_alleles": normalize_related_objects(
+            obj.get("relatedAlleles")
+        ),
+        "related_chemicals": normalize_related_objects(
+            obj.get("relatedChemicals")
+        ),
+        "related_genes": normalize_related_objects(
+            obj.get("relatedGenes")
+        ),
+
+        # Guideline content
+        "summary_markdown": normalize_markdown(
+            obj.get("summaryMarkdown")
+        ),
+        "text_markdown": normalize_markdown(
+            obj.get("textMarkdown")
+        ),
+        "pediatric_markdown": normalize_markdown(
+            obj.get("pediatricMarkdown")
+        ),
+
+        # Evidence provenance / history
+        "literature": normalize_literature(
+            obj.get("literature")
+        ),
+        "history": normalize_history(
+            obj.get("history")
+        ),
+
+        # Additional metadata
+        "terms": obj.get("terms") or [],
         "cross_references": obj.get("crossReferences") or [],
+        "descriptive_video_id": obj.get("descriptiveVideoId"),
 
+        # Preserve original ClinPGx object
         "raw": obj,
     }
 
