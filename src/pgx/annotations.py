@@ -341,6 +341,231 @@ def normalize_guideline_annotation(obj: dict) -> dict:
         "raw": obj,
     }
 
+def normalize_label_annotation(
+    obj: dict[str, Any],
+) -> dict[str, Any]:
+    """
+    Normalize a ClinPGx Label Annotation object without
+    inferring pharmacogenomic meaning.
+
+    FDA, HCSC, and other Label Annotation sources are handled
+    through this same normalization path. Source-specific
+    optional fields are preserved when supplied by ClinPGx.
+    """
+
+    def normalize_related_objects(items):
+        normalized = []
+
+        for item in items or []:
+            normalized.append(
+                {
+                    "object_class": item.get("objCls"),
+                    "clinpgx_id": item.get("id"),
+                    "symbol": item.get("symbol"),
+                    "name": item.get("name"),
+                    "version": item.get("version"),
+                }
+            )
+
+        return normalized
+
+    def normalize_markdown(markdown):
+        if not markdown:
+            return None
+
+        return {
+            "clinpgx_id": markdown.get("id"),
+            "html": markdown.get("html"),
+            "version": markdown.get("version"),
+        }
+
+    def normalize_literature(items):
+        normalized = []
+
+        for item in items or []:
+            normalized_cross_references = []
+
+            for ref in item.get("crossReferences") or []:
+                normalized_cross_references.append(
+                    {
+                        "clinpgx_id": ref.get("id"),
+                        "resource": ref.get("resource"),
+                        "resource_id": ref.get("resourceId"),
+                        "url": ref.get("_url"),
+                    }
+                )
+
+            normalized_terms = []
+
+            for term in item.get("terms") or []:
+                normalized_terms.append(
+                    {
+                        "clinpgx_id": term.get("id"),
+                        "resource": term.get("resource"),
+                        "term": term.get("term"),
+                        "term_id": term.get("termId"),
+                    }
+                )
+
+            normalized.append(
+                {
+                    "clinpgx_id": item.get("id"),
+                    "title": item.get("title"),
+                    "same_as": item.get("_sameAs"),
+                    "publication_date": item.get("pubDate"),
+                    "cross_references": normalized_cross_references,
+                    "terms": normalized_terms,
+                    "object_class": item.get("objCls"),
+                    "type": item.get("type"),
+                }
+            )
+
+        return normalized
+
+    def normalize_history(items):
+        normalized = []
+
+        for item in items or []:
+            normalized.append(
+                {
+                    "clinpgx_id": item.get("id"),
+                    "date": item.get("date"),
+                    "description": item.get("description"),
+                    "type": item.get("type"),
+                    "version": item.get("version"),
+                }
+            )
+
+        return normalized
+
+    def normalize_testing(testing):
+        if not testing:
+            return None
+
+        return {
+            "clinpgx_id": testing.get("id"),
+            "description": testing.get("description"),
+            "parents": testing.get("parents") or [],
+            "resource": testing.get("resource"),
+            "synonyms": testing.get("synonyms") or [],
+            "term": testing.get("term"),
+            "term_id": testing.get("termId"),
+            "valid": testing.get("valid"),
+            "version": testing.get("version"),
+        }
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "LabelAnnotation",
+
+        # -----------------------------------------------------
+        # Identity
+        # -----------------------------------------------------
+
+        "clinpgx_id": obj.get("id"),
+        "name": obj.get("name"),
+        "source_organization": obj.get("source"),
+        "version": obj.get("version"),
+
+        # -----------------------------------------------------
+        # Capability / availability flags
+        # -----------------------------------------------------
+
+        "flags": {
+            "alternate_drug_available": obj.get(
+                "alternateDrugAvailable"
+            ),
+            "biomarker_status": obj.get("biomarkerStatus"),
+            "cancer_genome": obj.get("cancerGenome"),
+            "dosing_information": obj.get("dosingInformation"),
+            "indication": obj.get("indication"),
+            "label_document_available": obj.get(
+                "labelDocumentAvailable"
+            ),
+            "other_prescribing_guidance": obj.get(
+                "otherPrescribingGuidance"
+            ),
+            "pediatric": obj.get("pediatric"),
+            "pgx_related": obj.get("pgxRelated"),
+        },
+
+        # -----------------------------------------------------
+        # Label metadata
+        # -----------------------------------------------------
+
+        "label_applications": obj.get("labelApplications") or [],
+        "highlighted_label_link": obj.get("highlightedLabelLink"),
+
+        # -----------------------------------------------------
+        # Explicit ClinPGx relationships
+        # -----------------------------------------------------
+
+        "prescribing_genes": normalize_related_objects(
+            obj.get("prescribingGenes")
+        ),
+
+        "related_alleles": normalize_related_objects(
+            obj.get("relatedAlleles")
+        ),
+
+        "related_chemicals": normalize_related_objects(
+            obj.get("relatedChemicals")
+        ),
+
+        "related_genes": normalize_related_objects(
+            obj.get("relatedGenes")
+        ),
+
+        # -----------------------------------------------------
+        # Label content
+        # -----------------------------------------------------
+
+        "prescribing_markdown": normalize_markdown(
+            obj.get("prescribingMarkdown")
+        ),
+
+        "summary_markdown": normalize_markdown(
+            obj.get("summaryMarkdown")
+        ),
+
+        "text_markdown": normalize_markdown(
+            obj.get("textMarkdown")
+        ),
+
+        # -----------------------------------------------------
+        # Genetic testing metadata
+        # -----------------------------------------------------
+
+        "testing": normalize_testing(
+            obj.get("testing")
+        ),
+
+        # -----------------------------------------------------
+        # Evidence provenance / history
+        # -----------------------------------------------------
+
+        "literature": normalize_literature(
+            obj.get("literature")
+        ),
+
+        "history": normalize_history(
+            obj.get("history")
+        ),
+
+        # -----------------------------------------------------
+        # Additional metadata
+        # -----------------------------------------------------
+
+        "terms": obj.get("terms") or [],
+        "cross_references": obj.get("crossReferences") or [],
+
+        # -----------------------------------------------------
+        # Preserve original ClinPGx object
+        # -----------------------------------------------------
+
+        "raw": obj,
+    }
+
 def normalize_chemical(
     obj: dict[str, Any],
 ) -> dict[str, Any]:

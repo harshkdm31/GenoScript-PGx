@@ -2,6 +2,7 @@ from src.pgx.annotations import (
     normalize_chemical,
     normalize_gene,
     normalize_guideline_annotation,
+    normalize_label_annotation,
     normalize_summary_annotation,
     normalize_variant,
     normalize_variant_annotation,
@@ -960,6 +961,314 @@ def test_normalize_summary_annotation_haplotype():
 
     assert normalized["raw"] == response
 
+def test_normalize_fda_label_annotation():
+    response = {
+        "objCls": "Label Annotation",
+        "id": "PA166104776",
+        "name": "Annotation of FDA Label for warfarin and CYP2C9, VKORC1",
+        "source": "FDA",
+
+        "alternateDrugAvailable": False,
+        "biomarkerStatus": "On FDA Biomarker List",
+        "cancerGenome": False,
+        "dosingInformation": True,
+        "indication": False,
+        "labelDocumentAvailable": True,
+        "otherPrescribingGuidance": False,
+        "pediatric": False,
+        "pgxRelated": True,
+
+        "highlightedLabelLink": "Warfarin_03_01_19_FDA.pdf",
+
+        "labelApplications": [],
+
+        "prescribingGenes": [
+            {
+                "objCls": "Gene",
+                "id": "PA126",
+                "symbol": "CYP2C9",
+                "name": (
+                    "cytochrome P450 family 2 subfamily C "
+                    "member 9"
+                ),
+                "version": 7877,
+            },
+            {
+                "objCls": "Gene",
+                "id": "PA133787052",
+                "symbol": "VKORC1",
+                "name": (
+                    "vitamin K epoxide reductase complex "
+                    "subunit 1"
+                ),
+                "version": 16,
+            },
+        ],
+
+        "relatedAlleles": [
+            {
+                "objCls": "Haplotype",
+                "id": "PA165816542",
+                "symbol": "CYP2C9*1",
+                "name": "*1",
+                "version": 26,
+            },
+            {
+                "objCls": "Haplotype",
+                "id": "PA165816543",
+                "symbol": "CYP2C9*2",
+                "name": "*2",
+                "version": 26,
+            },
+            {
+                "objCls": "Haplotype",
+                "id": "PA165816544",
+                "symbol": "CYP2C9*3",
+                "name": "*3",
+                "version": 29,
+            },
+            {
+                "objCls": "Variant",
+                "id": "PA166155091",
+                "symbol": "rs9923231",
+                "name": "rs9923231",
+                "version": 6,
+            },
+        ],
+
+        "relatedChemicals": [
+            {
+                "objCls": "Chemical",
+                "id": "PA451906",
+                "name": "warfarin",
+                "version": 21,
+            }
+        ],
+
+        "relatedGenes": [
+            {
+                "objCls": "Gene",
+                "id": "PA126",
+                "symbol": "CYP2C9",
+                "name": (
+                    "cytochrome P450 family 2 subfamily C "
+                    "member 9"
+                ),
+                "version": 7877,
+            },
+            {
+                "objCls": "Gene",
+                "id": "PA133787052",
+                "symbol": "VKORC1",
+                "name": (
+                    "vitamin K epoxide reductase complex "
+                    "subunit 1"
+                ),
+                "version": 16,
+            },
+        ],
+
+        "prescribingMarkdown": {
+            "id": 1450384944,
+            "html": (
+                "<p>Table 1 in the drug label provides ranges "
+                "of expected maintenance daily doses of warfarin "
+                "(COUMADIN) based on CYP2C9*2, CYP2C9*3 and "
+                "&quot;VKORC1−1639G&gt;A (rs9923231)&quot; "
+                "genotypes.</p>"
+            ),
+            "version": 1,
+        },
+
+        "summaryMarkdown": {
+            "id": 1447981534,
+            "html": (
+                "<p>Warfarin (COUMADIN) is an anticoagulant "
+                "used as a prophylaxis and to treat venous "
+                "thrombosis, pulmonary embolism, thromboembolic "
+                "complications from atrial fibrillation and "
+                "cardiac valve replacement.</p>"
+            ),
+            "version": 3,
+        },
+
+        "testing": {
+            "id": 1183672111,
+            "description": (
+                "The label does not discuss genetic or other "
+                "testing for gene/protein/chromosomal variants."
+            ),
+            "parents": [],
+            "resource": "Genetic Testing Level",
+            "synonyms": [],
+            "term": "Actionable PGx",
+            "termId": "geneTestLevel:1183672111",
+            "valid": True,
+            "version": 2,
+        },
+
+        "terms": [],
+        "crossReferences": [],
+
+        "version": 36,
+    }
+
+    normalized = normalize_label_annotation(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "LabelAnnotation"
+
+    assert normalized["clinpgx_id"] == "PA166104776"
+    assert normalized["name"] == (
+        "Annotation of FDA Label for warfarin and CYP2C9, VKORC1"
+    )
+    assert normalized["source_organization"] == "FDA"
+    assert normalized["version"] == 36
+
+    # Flags
+    assert normalized["flags"]["alternate_drug_available"] is False
+    assert normalized["flags"]["biomarker_status"] == (
+        "On FDA Biomarker List"
+    )
+    assert normalized["flags"]["dosing_information"] is True
+    assert normalized["flags"]["pgx_related"] is True
+
+    # Label metadata
+    assert normalized["highlighted_label_link"] == (
+        "Warfarin_03_01_19_FDA.pdf"
+    )
+    assert normalized["label_applications"] == []
+
+    # Prescribing genes
+    assert len(normalized["prescribing_genes"]) == 2
+    assert normalized["prescribing_genes"][0]["clinpgx_id"] == "PA126"
+    assert normalized["prescribing_genes"][0]["symbol"] == "CYP2C9"
+
+    # Related alleles
+    assert len(normalized["related_alleles"]) == 4
+    assert normalized["related_alleles"][0]["object_class"] == "Haplotype"
+    assert normalized["related_alleles"][3]["object_class"] == "Variant"
+    assert normalized["related_alleles"][3]["symbol"] == "rs9923231"
+
+    # Chemical
+    assert len(normalized["related_chemicals"]) == 1
+    assert normalized["related_chemicals"][0]["clinpgx_id"] == "PA451906"
+    assert normalized["related_chemicals"][0]["name"] == "warfarin"
+
+    # Related genes
+    assert len(normalized["related_genes"]) == 2
+    assert normalized["related_genes"][0]["symbol"] == "CYP2C9"
+
+    # Markdown
+    assert normalized["prescribing_markdown"]["clinpgx_id"] == 1450384944
+    assert normalized["prescribing_markdown"]["version"] == 1
+
+    assert normalized["summary_markdown"]["clinpgx_id"] == 1447981534
+    assert normalized["summary_markdown"]["version"] == 3
+
+    # Testing
+    assert normalized["testing"]["term"] == "Actionable PGx"
+    assert normalized["testing"]["term_id"] == (
+        "geneTestLevel:1183672111"
+    )
+    assert normalized["testing"]["valid"] is True
+
+    # Raw source preservation
+    assert normalized["raw"] == response
+
+def test_normalize_hcsc_label_annotation_optional_fields():
+    response = {
+        "objCls": "Label Annotation",
+        "id": "PA166127732",
+        "name": "Annotation of HCSC Label for warfarin and CYP2C9, VKORC1",
+        "source": "HCSC",
+
+        "alternateDrugAvailable": False,
+        "cancerGenome": False,
+        "crossReferences": [],
+        "dosingInformation": True,
+        "indication": False,
+        "labelApplications": [],
+        "labelDocumentAvailable": True,
+        "otherPrescribingGuidance": False,
+        "pediatric": False,
+        "pgxRelated": True,
+
+        "prescribingGenes": [
+            {
+                "objCls": "Gene",
+                "id": "PA126",
+                "symbol": "CYP2C9",
+                "name": (
+                    "cytochrome P450 family 2 subfamily C "
+                    "member 9"
+                ),
+                "version": 7877,
+            }
+        ],
+
+        "relatedAlleles": [
+            {
+                "objCls": "Haplotype",
+                "id": "PA165816543",
+                "symbol": "CYP2C9*2",
+                "name": "*2",
+                "version": 26,
+            }
+        ],
+
+        "relatedChemicals": [
+            {
+                "objCls": "Chemical",
+                "id": "PA451906",
+                "name": "warfarin",
+                "version": 21,
+            }
+        ],
+
+        "relatedGenes": [
+            {
+                "objCls": "Gene",
+                "id": "PA126",
+                "symbol": "CYP2C9",
+                "name": (
+                    "cytochrome P450 family 2 subfamily C "
+                    "member 9"
+                ),
+                "version": 7877,
+            }
+        ],
+
+        "terms": [],
+        "version": 16,
+    }
+
+    normalized = normalize_label_annotation(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "LabelAnnotation"
+
+    assert normalized["clinpgx_id"] == "PA166127732"
+    assert normalized["source_organization"] == "HCSC"
+    assert normalized["version"] == 16
+
+    assert normalized["flags"]["dosing_information"] is True
+    assert normalized["flags"]["pgx_related"] is True
+
+    # HCSC does not provide biomarkerStatus.
+    assert normalized["flags"]["biomarker_status"] is None
+
+    # HCSC does not provide highlightedLabelLink.
+    assert normalized["highlighted_label_link"] is None
+
+    assert normalized["related_chemicals"][0]["clinpgx_id"] == (
+        "PA451906"
+    )
+
+    assert normalized["related_chemicals"][0]["name"] == "warfarin"
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
@@ -969,6 +1278,8 @@ if __name__ == "__main__":
     test_normalize_variant()
     test_normalize_summary_annotation_snp()
     test_normalize_summary_annotation_haplotype()
+    test_normalize_fda_label_annotation()
+    test_normalize_hcsc_label_annotation_optional_fields()
 
     
     print("=== NORMALIZATION TEST ===")
@@ -980,4 +1291,6 @@ if __name__ == "__main__":
     print("Variant normalization: PASSED")
     print("Summary annotation SNP normalization: PASSED")
     print("Summary annotation haplotype normalization: PASSED")
+    print("FDA label annotation normalization: PASSED")
+    print("HCSC label annotation normalization (optional fields): PASSED")
     print("All normalization tests passed.")
