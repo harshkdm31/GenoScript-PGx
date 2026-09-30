@@ -1,5 +1,6 @@
 from src.pgx.annotations import (
     normalize_chemical,
+    normalize_connection,
     normalize_gene,
     normalize_guideline_annotation,
     normalize_label_annotation,
@@ -1269,6 +1270,168 @@ def test_normalize_hcsc_label_annotation_optional_fields():
 
     assert normalized["raw"] == response
 
+def test_normalize_connection_guideline():
+    response = {
+        "associated": True,
+        "obj1Id": "PA451906",
+        "obj1Name": "warfarin",
+        "obj1Type": "Chemical",
+        "obj2Id": "PA126",
+        "obj2Name": "CYP2C9",
+        "obj2Type": "Gene",
+        "pd": False,
+        "pk": False,
+        "pmid": [],
+        "relId": "PA166104949",
+        "relType": "Guideline Annotation",
+    }
+
+    normalized = normalize_connection(response)
+
+    assert normalized["source"] == "ClinPGx"
+    assert normalized["object_type"] == "Connection"
+
+    assert normalized["object_1"] == {
+        "clinpgx_id": "PA451906",
+        "name": "warfarin",
+        "object_type": "Chemical",
+    }
+
+    assert normalized["object_2"] == {
+        "clinpgx_id": "PA126",
+        "name": "CYP2C9",
+        "object_type": "Gene",
+    }
+
+    assert normalized["relationship"] == {
+        "clinpgx_id": "PA166104949",
+        "type": "Guideline Annotation",
+    }
+
+    assert normalized["associated"] is True
+    assert normalized["pd"] is False
+    assert normalized["pk"] is False
+    assert normalized["pmid"] == []
+
+    assert normalized["raw"] == response
+
+def test_normalize_connection_clinical_annotation():
+    response = {
+        "associated": True,
+        "obj1Id": "PA451906",
+        "obj1Name": "warfarin",
+        "obj1Type": "Chemical",
+        "obj2Id": "PA126",
+        "obj2Name": "CYP2C9",
+        "obj2Type": "Gene",
+        "pd": True,
+        "pk": False,
+        "pmid": [
+            "18535201",
+            "18574025",
+            "25126975",
+        ],
+        "relId": "1043880397",
+        "relType": "Clinical Annotation",
+    }
+
+    normalized = normalize_connection(response)
+
+    assert normalized["relationship"]["clinpgx_id"] == "1043880397"
+    assert normalized["relationship"]["type"] == "Clinical Annotation"
+
+    assert normalized["pd"] is True
+    assert normalized["pk"] is False
+
+    assert normalized["pmid"] == [
+        "18535201",
+        "18574025",
+        "25126975",
+    ]
+
+    assert normalized["raw"] == response
+
+def test_normalize_connection_unassociated_variant_annotation():
+    response = {
+        "associated": False,
+        "obj1Id": "PA451906",
+        "obj1Name": "warfarin",
+        "obj1Type": "Chemical",
+        "obj2Id": "PA126",
+        "obj2Name": "CYP2C9",
+        "obj2Type": "Gene",
+        "pd": False,
+        "pk": False,
+        "pmid": [
+            "24602049",
+        ],
+        "relId": "1444608341",
+        "relType": "Variant Annotation",
+    }
+
+    normalized = normalize_connection(response)
+
+    assert normalized["associated"] is False
+    assert normalized["relationship"]["type"] == "Variant Annotation"
+    assert normalized["relationship"]["clinpgx_id"] == "1444608341"
+    assert normalized["pmid"] == ["24602049"]
+
+    assert normalized["raw"] == response
+
+def test_normalize_connection_label_annotation():
+    response = {
+        "associated": True,
+        "obj1Id": "PA451906",
+        "obj1Name": "warfarin",
+        "obj1Type": "Chemical",
+        "obj2Id": "PA126",
+        "obj2Name": "CYP2C9",
+        "obj2Type": "Gene",
+        "pd": False,
+        "pk": False,
+        "pmid": [],
+        "relId": "PA166104776",
+        "relType": "Label Annotation",
+    }
+
+    normalized = normalize_connection(response)
+
+    assert normalized["relationship"] == {
+        "clinpgx_id": "PA166104776",
+        "type": "Label Annotation",
+    }
+
+    assert normalized["pmid"] == []
+    assert normalized["raw"] == response
+
+def test_normalize_connection_multilink_annotation():
+    response = {
+        "associated": True,
+        "obj1Id": "PA451906",
+        "obj1Name": "warfarin",
+        "obj1Type": "Chemical",
+        "obj2Id": "PA126",
+        "obj2Name": "CYP2C9",
+        "obj2Type": "Gene",
+        "pd": False,
+        "pk": False,
+        "pmid": [],
+        "relId": "1184654464",
+        "relType": "Multilink Annotation",
+    }
+
+    normalized = normalize_connection(response)
+
+    assert normalized["relationship"]["clinpgx_id"] == "1184654464"
+    assert normalized["relationship"]["type"] == "Multilink Annotation"
+
+    assert normalized["associated"] is True
+    assert normalized["pd"] is False
+    assert normalized["pk"] is False
+    assert normalized["pmid"] == []
+
+    assert normalized["raw"] == response
+
 if __name__ == "__main__":
     test_normalize_variant_annotation()
     test_normalize_variant_drug_subtype()
@@ -1280,6 +1443,11 @@ if __name__ == "__main__":
     test_normalize_summary_annotation_haplotype()
     test_normalize_fda_label_annotation()
     test_normalize_hcsc_label_annotation_optional_fields()
+    test_normalize_connection_guideline()
+    test_normalize_connection_clinical_annotation()
+    test_normalize_connection_unassociated_variant_annotation()
+    test_normalize_connection_label_annotation()
+    test_normalize_connection_multilink_annotation()
 
     
     print("=== NORMALIZATION TEST ===")
@@ -1293,4 +1461,9 @@ if __name__ == "__main__":
     print("Summary annotation haplotype normalization: PASSED")
     print("FDA label annotation normalization: PASSED")
     print("HCSC label annotation normalization (optional fields): PASSED")
+    print("Connection guideline normalization: PASSED")
+    print("Connection clinical annotation normalization: PASSED")
+    print("Connection unassociated variant annotation normalization: PASSED")
+    print("Connection label annotation normalization: PASSED")
+    print("Connection multilink annotation normalization: PASSED")
     print("All normalization tests passed.")

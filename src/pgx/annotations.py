@@ -566,6 +566,69 @@ def normalize_label_annotation(
         "raw": obj,
     }
 
+def normalize_connection(obj: dict) -> dict:
+    """
+    Normalize a ClinPGx Connection record.
+
+    A Connection record links two ClinPGx objects and identifies
+    the relationship connecting them. The relationship type may
+    be Variant Annotation, Clinical Annotation, Guideline Annotation,
+    Label Annotation, Literature, Multilink Annotation, or another
+    ClinPGx relationship type.
+
+    The normalizer preserves the source fields without interpreting
+    their clinical meaning.
+    """
+
+    return {
+        "source": "ClinPGx",
+        "object_type": "Connection",
+
+        # -----------------------------------------------------
+        # Object 1
+        # -----------------------------------------------------
+
+        "object_1": {
+            "clinpgx_id": obj.get("obj1Id"),
+            "name": obj.get("obj1Name"),
+            "object_type": obj.get("obj1Type"),
+        },
+
+        # -----------------------------------------------------
+        # Object 2
+        # -----------------------------------------------------
+
+        "object_2": {
+            "clinpgx_id": obj.get("obj2Id"),
+            "name": obj.get("obj2Name"),
+            "object_type": obj.get("obj2Type"),
+        },
+
+        # -----------------------------------------------------
+        # Relationship
+        # -----------------------------------------------------
+
+        "relationship": {
+            "clinpgx_id": obj.get("relId"),
+            "type": obj.get("relType"),
+        },
+
+        # -----------------------------------------------------
+        # Connection metadata
+        # -----------------------------------------------------
+
+        "associated": obj.get("associated"),
+        "pd": obj.get("pd"),
+        "pk": obj.get("pk"),
+        "pmid": obj.get("pmid"),
+
+        # -----------------------------------------------------
+        # Preserve original ClinPGx object
+        # -----------------------------------------------------
+
+        "raw": obj,
+    }
+
 def normalize_chemical(
     obj: dict[str, Any],
 ) -> dict[str, Any]:
