@@ -31,3 +31,10 @@ models/*.joblib
 
 # Logs
 *.log
+
+# Local Step 31 implementation working copy
+GenoScript-PGx-step31-implementation/
+GenoScript-PGx-step31-implementation.zip
+
+# Local extracted project copies
+/GenoScript-PGx-step31-implementation*/
