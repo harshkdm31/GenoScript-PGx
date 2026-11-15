@@ -103,3 +103,5 @@ websocket-client==1.9.0
 widgetsnbextension==4.0.16
 openpyxl>=3.1,<4
 streamlit>=1.30,<2
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1

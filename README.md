@@ -20,7 +20,7 @@ python -m pip install -r requirements.txt
 streamlit run app/streamlit_app.py
 ```
 
-The checked-in requirements list includes the existing dependencies. Workbook support and its test need `openpyxl`; Streamlit is needed to launch the UI. The app does not require a Gemini API key. Existing live ClinPGx API utilities remain available in `src/pgx/clinpgx_client.py`, but the MVP's evidence search uses the local manifest-declared snapshots and works without API access.
+The checked-in requirements list includes the existing dependencies. Workbook support and its test need `openpyxl`; Streamlit is needed to launch the UI; FastAPI/Uvicorn are needed for the API. The app does not require a Gemini API key. Gemini generation is disabled until generated clinical claims can be checked against source records; the UI reports this state even if a key is present. Existing live ClinPGx API utilities remain available in `src/pgx/clinpgx_client.py`, but the MVP's evidence search uses the local manifest-declared snapshots and works without API access.
 
 ## Demonstration
 
@@ -36,6 +36,10 @@ python -m pytest .\tests -q --import-mode=importlib -p no:cacheprovider
 ```
 
 The live ClinPGx API smoke-test modules are skipped unless `RUN_CLINPGX_INTEGRATION=1` is set. Network access is not required for the local knowledge and ingestion tests. `openpyxl` is required for the workbook adapter test.
+
+FastAPI runs with `uvicorn api.main:app --reload`. It exposes `/health`, `/api/v1/drugs/search`, `/api/v1/drugs/{identifier}`, `/api/v1/pharmacogenomics/evidence`, `/api/v1/pharmacogenomics/interpret`, and `/api/v1/prediction/status`.
+
+To write reproducible source-shaped processed files, run `python scripts/prepare_data.py`. Outputs go to the existing `data/processed/` directory and are ignored by Git. Existing outputs are protected; use `--force` only to replace generated outputs. To fetch an API snapshot, use `python scripts/fetch_pgx_data.py <endpoint> --output data/processed/api_snapshot.json --param key=value`; this command refuses existing outputs unless `--force` is supplied and never writes into `data/raw/`.
 
 ## Data and limitations
 
