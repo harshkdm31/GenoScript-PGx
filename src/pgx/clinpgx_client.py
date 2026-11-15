@@ -1,6 +1,10 @@
 import time
-from urllib import response
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import urljoin, urlsplit
 import requests
+
+from src.genoscript.config import CLINPGX_BASE_URL
 
 from src import data
 from src.pgx import annotations
@@ -12,11 +16,58 @@ class ClinPGxClient:
 
     BASE_URL = "https://api.clinpgx.org/v1/data"
 
-    def __init__(self):
-        self.session = requests.Session()
+    def __init__(self, *, base_url=None, session=None, timeout=15, max_retries=2):
+        self.base_url = (base_url or CLINPGX_BASE_URL).rstrip("/") + "/v1/data"
+        self.session = session or requests.Session()
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self._last_request_at = 0.0
         self.session.headers.update({
             "Accept": "application/json"
         })
+
+    def _wait_for_rate_limit(self):
+        remaining = 0.5 - (time.monotonic() - self._last_request_at)
+        if remaining > 0:
+            time.sleep(remaining)
+
+    @staticmethod
+    def _retry_delay(response, attempt):
+        retry_after = response.headers.get("Retry-After") if response is not None else None
+        if retry_after:
+            try:
+                return max(0.5, float(retry_after))
+            except ValueError:
+                try:
+                    date = parsedate_to_datetime(retry_after)
+                    return max(0.5, (date - datetime.now(timezone.utc)).total_seconds())
+                except (TypeError, ValueError):
+                    pass
+        return min(8.0, 0.5 * (2 ** attempt))
+
+    def _request_json(self, url, params=None):
+        last_error = None
+        for attempt in range(self.max_retries + 1):
+            self._wait_for_rate_limit()
+            try:
+                response = self.session.get(url, params=params, timeout=self.timeout)
+                self._last_request_at = time.monotonic()
+                if response.status_code == 404:
+                    return {"data": [], "status": "not_found"}
+                if response.status_code == 429 or response.status_code >= 500:
+                    if attempt < self.max_retries:
+                        time.sleep(self._retry_delay(response, attempt))
+                        continue
+                response.raise_for_status()
+                return response.json()
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                last_error = exc
+                if attempt >= self.max_retries:
+                    raise
+                time.sleep(self._retry_delay(None, attempt))
+        if last_error:
+            raise last_error
+        raise RuntimeError("ClinPGx request failed without a response.")
 
     def _get(self, endpoint, params=None):
         """
@@ -26,25 +77,44 @@ class ClinPGxClient:
         of no more than 2 requests per second.
         """
 
-        time.sleep(0.5)
+        endpoint_path = endpoint.lstrip("/")
+        url = f"{self.base_url}/{endpoint_path}"
+        return self._request_json(url, params=params)
 
-        url = f"{self.BASE_URL}/{endpoint}"
-
-        response = self.session.get(
-            url,
-            params=params,
-            timeout=15
-        )
-
-        if response.status_code == 404:
-            return {
-                "data": [],
-                "status": "not_found"
-            }
-
-        response.raise_for_status()
-
-        return response.json()
+    def get_all(self, endpoint, params=None, *, max_pages=100):
+        """Follow only explicit same-origin next links returned by ClinPGx."""
+        url = f"{self.base_url}/{endpoint.lstrip('/')}"
+        current_params = dict(params or {})
+        combined = []
+        seen_urls = set()
+        pages = 0
+        final = {}
+        while url:
+            absolute = urljoin(self.base_url + "/", url)
+            if urlsplit(absolute).netloc != urlsplit(self.base_url).netloc:
+                raise ValueError("ClinPGx pagination link changed origin; refusing external request.")
+            if absolute in seen_urls:
+                raise ValueError("ClinPGx pagination returned a repeated next link.")
+            if pages >= max_pages:
+                raise RuntimeError(f"ClinPGx pagination exceeded max_pages={max_pages}.")
+            seen_urls.add(absolute)
+            payload = self._request_json(absolute, params=current_params)
+            current_params = None
+            pages += 1
+            final = payload if isinstance(payload, dict) else {"data": payload}
+            data = final.get("data", [])
+            if isinstance(data, list):
+                combined.extend(data)
+            elif data is not None:
+                combined.append(data)
+            links = final.get("_links") or final.get("links") or {}
+            next_link = links.get("next") if isinstance(links, dict) else None
+            if isinstance(next_link, dict):
+                next_link = next_link.get("href")
+            url = next_link if isinstance(next_link, str) and next_link else None
+        final["data"] = combined
+        final["pages_fetched"] = pages
+        return final
 
     def get_gene(self, symbol):
         """
@@ -307,4 +377,4 @@ class ClinPGxClient:
         params = {key: value for key, value in params.items() if value is not None}
 
         return self._get("guidelineAnnotation", params=params)
-    
+
