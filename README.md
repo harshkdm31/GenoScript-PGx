@@ -43,7 +43,7 @@ To write reproducible source-shaped processed files, run `python scripts/prepare
 
 ## Data and limitations
 
-The input snapshots are ClinPGx/PharmGKB exports listed in the local manifest. Confirm current ClinPGx attribution, license, and redistribution terms before sharing data. Raw reference data are ignored by Git and should not be committed. The code currently surfaces source rows without applying allele-function mappings. A missing match is not a clinical negative. Drug-name matching is exact, so aliases may not match until explicitly normalized.
+The input snapshots are ClinPGx/PharmGKB exports listed in the local manifest. Confirm current ClinPGx attribution, license, and redistribution terms before sharing data. Raw reference data are ignored by Git and should not be committed. The code currently surfaces source rows without applying allele-function mappings. A missing match is not a clinical negative. Drug lookup uses exact names and aliases available in local ClinPGx chemical/drug records; unmatched names remain unmatched rather than being guessed.
 
 The manifest documents that CYP3A4-specific pharmacogene mappings were not supplied; CYP3A5 data must not be used as a substitute. CYP2C9, CYP2C19, and CYP2D6 workbook sheets are preserved as source matrices rather than interpreted automatically. No suitable patient-level labelled dataset is established, so supervised outcome prediction and SHAP remain future work.
 
