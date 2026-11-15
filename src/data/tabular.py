@@ -25,6 +25,10 @@ def iter_delimited_records(
         raise TabularDataError(f"Unable to open {file_path}: {exc}") from exc
 
     with stream:
+        # ClinPGx export cells can contain long comma-delimited link lists and
+        # annotation text beyond Python's conservative 128 KiB default.
+        if csv.field_size_limit() < 10_000_000:
+            csv.field_size_limit(10_000_000)
         reader = csv.reader(stream, delimiter=delimiter, strict=True)
         try:
             headers = next(reader)

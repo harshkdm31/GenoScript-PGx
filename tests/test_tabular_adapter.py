@@ -52,3 +52,11 @@ def test_iter_delimited_rows_attaches_source_row_provenance(tmp_path):
     assert row["source_row_number"] == 1
     assert row["raw_record"]["id"] == "001"
     assert row["fields"]["status"] == "ambiguous"
+
+
+def test_tsv_accepts_large_clinpgx_text_fields(tmp_path):
+    path = tmp_path / "large.tsv"
+    value = "x" * 150_000
+    path.write_text(f"id\ttext\n1\t{value}\n", encoding="utf-8")
+    rows = read_delimited_records(path)
+    assert len(rows[0]["text"]) == len(value)

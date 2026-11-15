@@ -24,6 +24,8 @@ Thumbs.db
 # Data
 data/raw/*
 data/external/*
+data/processed/*
+!data/processed/.gitkeep
 
 # Model artifacts
 models/*.pkl
