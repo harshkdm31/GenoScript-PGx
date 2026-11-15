@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from src.data.manifest import load_manifest, resolve_dataset_path, verify_dataset_file
-from src.data.tabular import read_delimited_records
+from src.data.tabular import iter_delimited_rows, read_delimited_records
 from src.data.workbooks import inspect_workbook
 
 
@@ -18,6 +18,30 @@ def audit_manifest(manifest_path: str | Path, project_root: str | Path) -> list[
          else verify_dataset_file(entry, project_root))
         for entry in manifest["datasets"]
     ]
+
+
+def iter_dataset_records(
+    entry: dict[str, Any], project_root: str | Path, *, verify_hash: bool = True
+) -> Any:
+    """Stream TSV/CSV records with source row numbers and exact parsed values."""
+    if entry.get("format") == "gap_record":
+        raise ValueError(f"{entry['dataset_id']} documents a resource gap and is not loadable.")
+    if entry.get("format", "").lower() not in {"tsv", "csv"}:
+        raise ValueError("Streaming is supported only for TSV and CSV datasets.")
+    path = resolve_dataset_path(entry, project_root)
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset {entry['dataset_id']} not found at {path}")
+    expected_hash = entry.get("sha256")
+    if verify_hash and expected_hash:
+        from src.data.manifest import sha256_file
+        actual_hash = sha256_file(path)
+        if actual_hash.lower() != str(expected_hash).lower():
+            raise ValueError(
+                f"SHA-256 mismatch for {entry['dataset_id']}: "
+                f"expected {expected_hash}, got {actual_hash}"
+            )
+    delimiter = "\t" if entry["format"].lower() == "tsv" else ","
+    return iter_delimited_rows(path, delimiter=delimiter)
 
 
 def load_dataset(

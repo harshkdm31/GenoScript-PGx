@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from src.data.pipeline import load_dataset
+from src.data.pipeline import iter_dataset_records, load_dataset
 
 
 def test_load_dataset_checks_hash_before_parsing(tmp_path):
@@ -23,6 +23,16 @@ def test_load_dataset_fails_on_hash_mismatch(tmp_path):
     entry = {"dataset_id": "genes", "format": "tsv", "raw_path": "genes.tsv", "sha256": "0" * 64}
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         load_dataset(entry, tmp_path)
+
+
+def test_streaming_preserves_source_rows_and_raw_values(tmp_path):
+    data = tmp_path / "annotations.tsv"
+    data.write_text("id\tvalue\n001\tn/a\n002\t--\n", encoding="utf-8")
+    entry = {"dataset_id": "annotations", "format": "tsv", "raw_path": "annotations.tsv"}
+    rows = list(iter_dataset_records(entry, tmp_path))
+    assert rows[0]["source_row_number"] == 1
+    assert rows[0]["raw_record"] == {"id": "001", "value": "n/a"}
+    assert rows[1]["source_row_number"] == 2
 
 
 def test_schema_spec_records_cyp3a4_gap_and_cyp3a5_separately():
