@@ -1,6 +1,7 @@
 from pathlib import Path
 
-from openpyxl import Workbook
+openpyxl = __import__("pytest").importorskip("openpyxl")
+Workbook = openpyxl.Workbook
 
 from src.data.workbooks import inspect_workbook
 
