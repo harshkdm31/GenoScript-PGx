@@ -86,8 +86,9 @@ def test_shared_interpretation_keeps_patient_result_indeterminate():
         }], project_root=".",
     )
     assert result["evidence_status"] == "supported"
-    assert result["patient_interpretation_status"] == "indeterminate"
-    assert "not translated" in result["interpretation"]
+    assert result["patient_interpretation_status"] == "phenotype_translated"
+    assert result["diplotype_translation"]["phenotype"] == "CYP2C9 Intermediate Metabolizer"
+    assert "no dose" in result["interpretation"]
     assert result["guidelines"] == []
 
 
@@ -114,15 +115,16 @@ def test_patient_input_with_only_phenotype_stays_indeterminate():
     assert result["phenotype_provided"] == "Intermediate metabolizer"
 
 
-def test_patient_input_with_only_genotype_stays_indeterminate():
+def test_unparseable_genotype_stays_indeterminate():
     from src.recommendation.engine import interpret_request
 
-    result = interpret_request("CYP2C9", "warfarin", genotype="*1/*2", records=[{
+    result = interpret_request("CYP2C9", "warfarin", genotype="rs1799853 CT", records=[{
         "object_type": "summary annotation", "clinpgx_id": "TEST-5",
         "gene": {"symbol": "CYP2C9"}, "chemical": {"name": "warfarin"},
     }], project_root=".")
     assert result["patient_interpretation_status"] == "indeterminate"
-    assert result["genotype_provided"] == "*1/*2"
+    assert result["genotype_provided"] == "rs1799853 CT"
+    assert result["diplotype_translation"]["status"] == "invalid_format"
     assert result["phenotype_provided"] is None
 
 
@@ -165,3 +167,23 @@ def test_local_drug_lookup_and_guideline_index_keep_clinpgx_references():
     guideline_result = get_guideline_records("CYP2C9", "warfarin", evidence=records, project_root=root)
     assert guideline_result["status"] == "available"
     assert any(record["source_url"] for record in guideline_result["records"])
+
+
+def test_supplied_phenotype_conflicting_with_source_table_is_flagged():
+    from src.recommendation.engine import interpret_request
+
+    result = interpret_request("CYP2C19", "clopidogrel", genotype="*2/*2", phenotype="Normal metabolizer", records=[{
+        "object_type": "summary annotation", "clinpgx_id": "TEST-6",
+        "gene": {"symbol": "CYP2C19"}, "chemical": {"name": "clopidogrel"},
+    }], project_root=".")
+    assert result["patient_interpretation_status"] == "phenotype_translated"
+    assert result["diplotype_translation"]["phenotype"] == "CYP2C19 Poor Metabolizer"
+    assert any("differs from the source-table phenotype" in note for note in result["uncertainties"])
+
+
+def test_unsupported_gene_genotype_is_not_translated():
+    from src.recommendation.engine import interpret_request
+
+    result = interpret_request("CYP3A4", "simvastatin", genotype="*1/*22", records=[], project_root=".")
+    assert result["patient_interpretation_status"] == "indeterminate"
+    assert result["diplotype_translation"]["status"] == "unsupported_gene"

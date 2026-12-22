@@ -9,3 +9,7 @@ Compact views identified as noncanonical by the manifest are not added as duplic
 The manifest records the license review and notes that resource-specific redistribution terms should be verified, especially for PharmVar-derived content. Keep attribution and license conditions with any redistributed derived data. API snapshots fetched by `scripts/fetch_pgx_data.py` are written only to a new, caller-selected project path and never to `data/raw/clinpgx/`.
 
 The reference data are not patient-level labelled outcomes. Study case/control statistics, allele frequencies, diplotype frequencies, functional assays, and guideline assertions are not treated as individual patient response records.
+
+CYP3A4: no CYP3A4 pharmacogene workbook was supplied, so no CYP3A4 diplotype is translated. CYP3A4 records do exist in the canonical annotation tables and are retrieved as reference evidence (for example, 20 local records for CYP3A4 + simvastatin including the CPIC pair index, and 131 for CYP3A4 + tacrolimus).
+
+Research ML data: GDSC2 fitted dose response (release 8.5) and Cell Model Passports Sanger RNA-seq (2019-11-01), stored under ignored `data/external/` and used under the Sanger data-use policy for research and education only.

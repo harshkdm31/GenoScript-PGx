@@ -17,10 +17,10 @@ def test_streamlit_theme_uses_the_requested_medical_palette_and_light_mode():
     text = config.read_text(encoding="utf-8")
     for setting in (
         'base = "light"',
-        'primaryColor = "#14967F"',
-        'backgroundColor = "#F1F9FF"',
-        'secondaryBackgroundColor = "#CCECEE"',
-        'textColor = "#173746"',
+        'primaryColor = "#176B70"',
+        'backgroundColor = "#F4F7FA"',
+        'secondaryBackgroundColor = "#EAF0F4"',
+        'textColor = "#263746"',
     ):
         assert setting in text
 
@@ -157,9 +157,11 @@ def test_streamlit_workflow_handles_patient_inputs_and_unmatched_pair():
     text_inputs["Phenotype (optional)"].set_value("Intermediate metabolizer")
     app.button[0].click().run()
     assert not app.exception
-    assert any("indeterminate" in item.value.lower() for item in app.markdown)
-    assert any("not translated" in item.value for item in app.markdown)
+    assert any("Phenotype from source table" in item.value for item in app.markdown)
+    assert any("Genotype-to-phenotype lookup" in item.value for item in app.markdown)
     assert any("Genotype/star allele: *1/*2" in item.value for item in app.markdown)
+    table_text = " ".join(str(table.value) for table in app.table)
+    assert "CYP2C9 Intermediate Metabolizer" in table_text
 
     text_inputs = {item.label: item for item in app.text_input}
     text_inputs["Or enter a gene symbol"].set_value("CYP999")

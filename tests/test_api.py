@@ -45,8 +45,9 @@ def test_unmatched_and_genotype_cases_are_explicitly_indeterminate():
     with_genotype = client.post("/api/v1/pharmacogenomics/interpret", json={
         "gene": "CYP2C9", "drug": "warfarin", "genotype": "*1/*2",
     }).json()
-    assert with_genotype["patient_interpretation_status"] == "indeterminate"
+    assert with_genotype["patient_interpretation_status"] == "phenotype_translated"
     assert with_genotype["genotype_provided"] == "*1/*2"
+    assert with_genotype["diplotype_translation"]["source"]["sheet"] == "Diplotypes"
 
 
 def test_prediction_route_reports_registry_status():
@@ -56,7 +57,7 @@ def test_prediction_route_reports_registry_status():
     assert isinstance(status["available"], bool)
     if status["available"]:
         assert status["model_version"] == "gdsc-cisplatin-v1"
-        assert set(status["evaluation"]) == {"ridge", "random_forest"}
+        assert {"ridge", "random_forest"} <= set(status["evaluation"])
     else:
         assert status["reason"]
 

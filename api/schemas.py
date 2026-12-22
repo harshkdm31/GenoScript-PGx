@@ -42,12 +42,13 @@ class EvidenceRecord(BaseModel):
 class InterpretationResponse(BaseModel):
     status: Literal["evidence_found", "indeterminate", "insufficient_evidence"]
     evidence_status: Literal["supported", "indeterminate", "unsupported"]
-    patient_interpretation_status: Literal["not_assessed", "indeterminate"]
+    patient_interpretation_status: Literal["not_assessed", "indeterminate", "phenotype_translated"]
     gene: str
     drug: str
     genotype_provided: str | None
     phenotype_provided: str | None
     interpretation: str
+    diplotype_translation: dict[str, Any] | None = None
     drug_record: dict[str, Any] | None
     evidence: list[dict[str, Any]]
     guidelines: list[dict[str, Any]]

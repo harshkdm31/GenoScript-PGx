@@ -3,11 +3,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[1]
+# `streamlit run app/streamlit_app.py` puts app/ (not the project root) on sys.path,
+# so the project root must be added before importing the `src` package.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.pgx.knowledge import load_local_evidence
 from src.recommendation.engine import interpret_request
@@ -15,7 +22,6 @@ from src.gemini.client import explain_evidence, explanation_status
 from src.explainability.shap_explainer import explain_evidence_contributions, explain_prediction
 from src.models.registry import get_model_status, load_registered_model
 
-ROOT = Path(__file__).resolve().parents[1]
 CUSTOM_OPTION = "Other / enter manually"
 PAGE_SIZE = 20
 
@@ -74,6 +80,12 @@ def _status_label(value: str) -> str:
         "indeterminate": "Evidence is indeterminate",
         "unsupported": "No matching record in this dataset",
         "not_assessed": "Not assessed",
+        "phenotype_translated": "Phenotype from source table",
+        "mapped": "Mapped in source table",
+        "not_in_table": "Not listed in source table",
+        "invalid_format": "Not a star-allele diplotype",
+        "unsupported_gene": "No diplotype table for this gene",
+        "table_unavailable": "Source table unavailable",
         "available": "Available",
         "unavailable": "Unavailable",
     }.get(value, value.replace("_", " ").capitalize())
@@ -185,6 +197,29 @@ def _render_guidelines(result: dict[str, Any]) -> None:
             st.json(record.get("raw") or {}, expanded=False)
 
 
+def _render_diplotype(translation: dict[str, Any] | None) -> None:
+    """Show the deterministic source-table lookup exactly as the source states it."""
+    if not translation:
+        return
+    st.markdown("**Genotype-to-phenotype lookup (ClinPGx/CPIC diplotype table)**")
+    status = translation.get("status") or "unknown"
+    rows = [
+        ("Lookup status", _status_label(status)),
+        ("Diplotype entered", _display_value(translation.get("input"))),
+        ("Matched source diplotype", _display_value(translation.get("matched_diplotype"))),
+        ("Source phenotype", _display_value(translation.get("phenotype"))),
+        ("Source activity score", _display_value(translation.get("activity_score"))),
+        ("Source EHR priority notation", _display_value(translation.get("ehr_priority"))),
+    ]
+    source = translation.get("source") or {}
+    if source:
+        rows.append(("Source", f"{source.get('source_file')} · sheet {source.get('sheet')} · row {source.get('source_row_number')}"))
+    st.table({"Field": [label for label, _ in rows], "Value": [value for _, value in rows]})
+    if status != "mapped":
+        st.caption(translation.get("message", ""))
+    st.caption("Lookup only: values are copied from the source table. No activity score is calculated and no dose is recommended.")
+
+
 def _render_result(result: dict[str, Any]) -> None:
     st.subheader("Analysis summary")
     if result["evidence_status"] == "supported":
@@ -209,6 +244,7 @@ def _render_result(result: dict[str, Any]) -> None:
     st.markdown("**Patient-specific information**")
     st.write(f"Genotype/star allele: {_display_value(result['genotype_provided'])} · Phenotype: {_display_value(result['phenotype_provided'])}")
     st.write(result["interpretation"])
+    _render_diplotype(result.get("diplotype_translation"))
     st.markdown("**Uncertainty and limitations**")
     for note in result["uncertainties"]:
         st.write(f"- {note}")
@@ -236,7 +272,7 @@ def _render_overview(records: list[dict[str, Any]]) -> None:
         st.markdown("**Use**")
         st.write("Reference evidence only. Clinician review is required.")
         st.markdown("**Status**")
-        st.write("Evidence retrieval active · patient-specific translation unavailable")
+        st.write("Evidence retrieval active · diplotype-to-phenotype lookup available for CYP2C9, CYP2C19 and CYP2D6")
 
 
 def _render_analysis(records: list[dict[str, Any]], uploaded: Any) -> None:
@@ -257,7 +293,7 @@ def _render_analysis(records: list[dict[str, Any]], uploaded: Any) -> None:
         default_drug = existing_drug if existing_drug in drug_options else "Select a drug"
         drug_choice = st.selectbox("Drug", drug_options, index=drug_options.index(default_drug), help="Choices are based on drugs represented in the loaded evidence bundle.")
         custom_drug = st.text_input("Or enter a drug name", placeholder="For a drug not listed above")
-        genotype = st.text_input("Genotype / star allele (optional)", placeholder="Enter if available; it will not be translated")
+        genotype = st.text_input("Genotype / star allele (optional)", placeholder="Star-allele diplotype, e.g. *1/*3 (CYP2C9, CYP2C19, CYP2D6 only)")
         phenotype = st.text_input("Phenotype (optional)", placeholder="Enter a known phenotype, if available")
         submitted = st.form_submit_button("Review evidence", type="primary")
     if submitted:
@@ -393,13 +429,14 @@ def _render_ml_model_analysis() -> None:
     st.write(f"**Task:** estimate GDSC2 in-vitro {metadata['target']} for {dataset['drug']} from matched baseline Sanger RNA-seq in cancer cell lines.")
     st.caption(f"{dataset['observations']} unique cell models; {dataset['input_features']:,} original gene features; {metadata['train_observations']} training and {metadata['test_observations']} held-out cell lines; {metadata['cv_folds']}-fold grouped cross-validation.")
     st.caption("Preprocessing and feature selection were fitted inside training folds. Entire Sanger model IDs were held out together.")
-    selected_model = st.selectbox("Selected model", ["ridge", "random_forest"], format_func=lambda value: "Ridge regression" if value == "ridge" else "Random Forest")
+    model_labels = {"ridge": "Ridge regression", "random_forest": "Random Forest", "xgboost": "XGBoost"}
+    selected_model = st.selectbox("Selected model", list(metadata["evaluation"]), format_func=lambda value: model_labels.get(value, value))
     selected_report = metadata["evaluation"][selected_model]
     st.write(f"**Selected model holdout:** MAE {selected_report['test']['mae']:.3f}; RMSE {selected_report['test']['rmse']:.3f}; R2 {selected_report['test']['r2']:.3f}.")
     comparison = []
     for name, report in metadata["evaluation"].items():
         comparison.append({
-            "Model": "Ridge regression" if name == "ridge" else "Random Forest",
+            "Model": model_labels.get(name, name),
             "CV MAE (mean +/- SD)": f"{report['cv']['mae']['mean']:.3f} +/- {report['cv']['mae']['std']:.3f}",
             "CV RMSE (mean +/- SD)": f"{report['cv']['rmse']['mean']:.3f} +/- {report['cv']['rmse']['std']:.3f}",
             "CV R2 (mean +/- SD)": f"{report['cv']['r2']['mean']:.3f} +/- {report['cv']['r2']['std']:.3f}",
@@ -425,8 +462,10 @@ def _render_ml_model_analysis() -> None:
             st.write(f"**Observed assay LN_IC50:** {detail['actual_ln_ic50']:.3f} - **Random Forest estimate:** {detail['predicted_ln_ic50']:.3f}")
             table = pd.DataFrame(detail["contributions"]).rename(columns={"feature": "Gene feature", "shap_value": "SHAP contribution", "feature_value": "Transformed expression"})
             st.dataframe(table, use_container_width=True, hide_index=True)
-    elif selected_model == "ridge":
-        st.info("This version registers TreeSHAP for Random Forest. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    elif selected_model != "random_forest":
+        st.info("TreeSHAP is registered for the Random Forest model. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    for name, reason in metadata.get("skipped_models", {}).items():
+        st.caption(f"{model_labels.get(name, name)} was not trained in this run: {reason}")
     st.markdown("#### Data and limitations")
     st.write("GDSC2 fitted dose-response and Cell Model Passports Sanger RNA-seq FPKM are joined by Sanger model ID. One row represents a cancer cell line measured against Cisplatin; repeated response curves per model are median-aggregated. GDSC permits research and educational use under the Sanger data-use policy; this app does not redistribute its files.")
     for limitation in metadata.get("limitations", []):
@@ -446,14 +485,17 @@ st.markdown("""
 <style>
     :root {
         color-scheme: light;
-        --gs-pale-green: #E2FCD6;
-        --gs-teal: #14967F;
-        --gs-deep-blue: #095D7E;
-        --gs-pale-cyan: #CCECEE;
-        --gs-icy-blue: #F1F9FF;
-        --gs-body: #173746;
-        --gs-muted: #496572;
-        --gs-border: #AFCBD3;
+        --gs-pale-green: #E7F2EC;
+        --gs-teal: #176B70;
+        --gs-deep-blue: #17364D;
+        --gs-pale-cyan: #EAF0F4;
+        --gs-icy-blue: #F4F7FA;
+        --gs-body: #263746;
+        --gs-muted: #526779;
+        --gs-border: #DCE5EA;
+        --gs-success: #287A5B;
+        --gs-warning: #A66A12;
+        --gs-error: #B54747;
     }
     html, body, [data-testid="stAppViewContainer"], .stApp {
         background-color: var(--gs-icy-blue) !important;
@@ -477,9 +519,17 @@ st.markdown("""
     }
     .stApp input::placeholder, .stApp textarea::placeholder { color: var(--gs-muted) !important; opacity: 1; }
     .stApp [data-baseweb="select"] *, .stApp [role="option"] { color: var(--gs-body) !important; }
-    .stApp [data-testid="stBaseButton-primary"] { background-color: var(--gs-teal) !important; border-color: var(--gs-teal) !important; color: #FFFFFF !important; }
-    .stApp [data-testid="stBaseButton-primary"] * { color: #FFFFFF !important; font-size: 19px; font-weight: 700; }
-    .stApp [data-testid="stBaseButton-primary"]:hover { background-color: var(--gs-deep-blue) !important; border-color: var(--gs-deep-blue) !important; }
+    /* Streamlit names form submit buttons differently from ordinary buttons,
+       so both testid prefixes and the older kind="primary" attribute are covered. */
+    .stApp [data-testid^="stBaseButton-primary"], .stApp [data-testid="stFormSubmitButton"] button, .stApp button[kind="primary"], .stApp button[kind="primaryFormSubmit"] {
+        background-color: var(--gs-teal) !important; border-color: var(--gs-teal) !important; color: #FFFFFF !important;
+    }
+    .stApp [data-testid^="stBaseButton-primary"] *, .stApp [data-testid="stFormSubmitButton"] button *, .stApp button[kind="primary"] *, .stApp button[kind="primaryFormSubmit"] * {
+        color: #FFFFFF !important; font-size: 16px; font-weight: 600;
+    }
+    .stApp [data-testid^="stBaseButton-primary"]:hover, .stApp [data-testid="stFormSubmitButton"] button:hover, .stApp button[kind="primary"]:hover, .stApp button[kind="primaryFormSubmit"]:hover {
+        background-color: var(--gs-deep-blue) !important; border-color: var(--gs-deep-blue) !important;
+    }
     .stApp button:disabled { background-color: var(--gs-pale-cyan) !important; color: var(--gs-muted) !important; opacity: 1; }
     .stApp [data-testid="stRadio"] label:has(input:checked) { color: var(--gs-deep-blue) !important; font-weight: 700; }
     .stApp [data-testid="stRadio"] label:has(input:checked) > div:first-child { border-color: var(--gs-deep-blue) !important; }
@@ -491,7 +541,7 @@ st.markdown("""
     .stApp [data-testid="stTabs"] button[aria-selected="true"] { color: var(--gs-deep-blue) !important; border-bottom-color: var(--gs-teal) !important; }
     .stApp a { color: var(--gs-deep-blue); }
     .gs-status { background-color: var(--gs-pale-cyan); color: var(--gs-body); border-left: 4px solid var(--gs-deep-blue); padding: 0.65rem 0.85rem; margin: 0.25rem 0 0.9rem; }
-    .gs-positive { background-color: var(--gs-pale-green); border-left-color: var(--gs-teal); }
+    .gs-positive { background-color: var(--gs-pale-green); border-left-color: var(--gs-success); }
 </style>
 """, unsafe_allow_html=True)
 
