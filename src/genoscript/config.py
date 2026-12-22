@@ -16,6 +16,7 @@ PROCESSED_DATA_ROOT = DATA_ROOT / "processed"
 MANIFEST_PATH = DATA_ROOT / "manifests" / "dataset_manifest.json"
 CLINPGX_BASE_URL = os.getenv("CLINPGX_BASE_URL", "https://api.clinpgx.org")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 DRUGBANK_API_KEY = os.getenv("DRUGBANK_API_KEY")
 API_HOST = os.getenv("GENOSCRIPT_API_HOST", "127.0.0.1")
 API_PORT = int(os.getenv("GENOSCRIPT_API_PORT", "8000"))

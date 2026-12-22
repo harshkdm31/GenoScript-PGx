@@ -6,7 +6,7 @@ from typing import Any
 
 from src.drugs.drug_data import lookup_drug
 from src.genoscript.config import PROJECT_ROOT
-from src.gemini.client import explain_evidence
+from src.gemini.client import explanation_status
 from src.pgx.guidelines import get_guideline_records
 from src.pgx.knowledge import load_local_evidence
 from src.rag.retriever import retrieve_evidence
@@ -16,6 +16,7 @@ def interpret_request(
     gene: str, drug: str, *, genotype: str | None = None, phenotype: str | None = None,
     records: list[dict[str, Any]] | None = None, project_root: str | Path = PROJECT_ROOT,
     include_local_relationships: bool = True,
+    evidence_trusted: bool = True,
 ) -> dict[str, Any]:
     """Return evidence availability separately from patient interpretation."""
     corpus = records if records is not None else load_local_evidence(project_root)
@@ -54,6 +55,8 @@ def interpret_request(
         "retrieved_record_count": evidence["retrieved_record_count"],
         "uncertainties": evidence["uncertainties"],
         "disclaimer": evidence["disclaimer"],
+        "evidence_trusted": evidence_trusted,
     }
-    result["ai_explanation"] = explain_evidence(result)
+    # Analysis requests never make a Gemini call; generation is user-triggered in the UI.
+    result["ai_explanation"] = explanation_status()
     return result

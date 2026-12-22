@@ -102,6 +102,54 @@ def test_shared_interpretation_does_not_assess_missing_genotype():
     assert result["genotype_provided"] is None
 
 
+def test_patient_input_with_only_phenotype_stays_indeterminate():
+    from src.recommendation.engine import interpret_request
+
+    result = interpret_request("CYP2C9", "warfarin", phenotype="Intermediate metabolizer", records=[{
+        "object_type": "summary annotation", "clinpgx_id": "TEST-4",
+        "gene": {"symbol": "CYP2C9"}, "chemical": {"name": "warfarin"},
+    }], project_root=".")
+    assert result["patient_interpretation_status"] == "indeterminate"
+    assert result["genotype_provided"] is None
+    assert result["phenotype_provided"] == "Intermediate metabolizer"
+
+
+def test_patient_input_with_only_genotype_stays_indeterminate():
+    from src.recommendation.engine import interpret_request
+
+    result = interpret_request("CYP2C9", "warfarin", genotype="*1/*2", records=[{
+        "object_type": "summary annotation", "clinpgx_id": "TEST-5",
+        "gene": {"symbol": "CYP2C9"}, "chemical": {"name": "warfarin"},
+    }], project_root=".")
+    assert result["patient_interpretation_status"] == "indeterminate"
+    assert result["genotype_provided"] == "*1/*2"
+    assert result["phenotype_provided"] is None
+
+
+def test_uploaded_bundle_trust_flag_survives_interpretation_and_blocks_gemini():
+    from src.gemini.client import explain_evidence
+    from src.recommendation.engine import interpret_request
+
+    result = interpret_request(
+        "CYP2C9", "warfarin", records=[{
+            "object_type": "summary annotation", "clinpgx_id": "UPLOADED-1",
+            "gene": {"symbol": "CYP2C9"}, "chemical": {"name": "warfarin"},
+        }],
+        include_local_relationships=False,
+        evidence_trusted=False,
+    )
+    assert result["evidence_status"] == "supported"
+    assert result["evidence_trusted"] is False
+    calls = []
+    response = explain_evidence(
+        result, api_key="test-key",
+        request_fn=lambda *args, **kwargs: calls.append(args),
+    )
+    assert response["available"] is False
+    assert "uploaded evidence" in response["reason"]
+    assert calls == []
+
+
 def test_local_drug_lookup_and_guideline_index_keep_clinpgx_references():
     from src.drugs.drug_data import lookup_drug, search_drugs
     from src.pgx.guidelines import get_guideline_records
