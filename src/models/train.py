@@ -26,7 +26,6 @@ from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from src.features.engineering import (
     GDSC_DATASET_URLS,
-    GDSC_DRUG,
     GDSC_TARGET,
     load_gdsc_cisplatin_dataset,
 )

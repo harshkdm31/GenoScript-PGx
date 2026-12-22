@@ -6,15 +6,10 @@ import requests
 
 from src.genoscript.config import CLINPGX_BASE_URL
 
-from src import data
-from src.pgx import annotations
-
 class ClinPGxClient:
     """
     Client for retrieving pharmacogenomic data from the ClinPGx REST API.
     """
-
-    BASE_URL = "https://api.clinpgx.org/v1/data"
 
     def __init__(self, *, base_url=None, session=None, timeout=15, max_retries=2):
         self.base_url = (base_url or CLINPGX_BASE_URL).rstrip("/") + "/v1/data"

@@ -16,20 +16,60 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.explainability.shap_explainer import explain_evidence_contributions, explain_prediction
+from src.gemini.client import explain_evidence, explanation_status
+from src.models.registry import get_model_status, load_registered_model
 from src.pgx.knowledge import load_local_evidence
 from src.recommendation.engine import interpret_request
-from src.gemini.client import explain_evidence, explanation_status
-from src.explainability.shap_explainer import explain_evidence_contributions, explain_prediction
-from src.models.registry import get_model_status, load_registered_model
 
 CUSTOM_OPTION = "Other / enter manually"
-PAGE_SIZE = 20
+PAGE_SIZE = 25
+DIPLOTYPE_GENES = ("CYP2C9", "CYP2C19", "CYP2D6")
+MODEL_LABELS = {"ridge": "Ridge regression", "random_forest": "Random Forest", "xgboost": "XGBoost"}
+# Statuses that may be shown with the positive (green) banner treatment.
+POSITIVE_STATUSES = {"supported", "phenotype_translated", "mapped", "available"}
+STATUS_LABELS = {
+    "supported": "Reference evidence found",
+    "indeterminate": "Evidence is indeterminate",
+    "unsupported": "No matching record in this dataset",
+    "not_assessed": "Not assessed",
+    "phenotype_translated": "Phenotype from source table",
+    "mapped": "Mapped in source table",
+    "not_in_table": "Not listed in source table",
+    "invalid_format": "Not a star-allele diplotype",
+    "unsupported_gene": "No diplotype table for this gene",
+    "table_unavailable": "Source table unavailable",
+    "available": "Available",
+    "unavailable": "Unavailable",
+}
+# Short forms used inside metric tiles, where the full sentence would wrap badly.
+METRIC_STATUS_LABELS = {
+    "supported": "Evidence found",
+    "unsupported": "No match here",
+    "not_assessed": "Not assessed",
+    "phenotype_translated": "Phenotype mapped",
+    "indeterminate": "Indeterminate",
+}
+
+
+# --------------------------------------------------------------------------
+# Data loading. Streamlit re-runs this script on every interaction, so the
+# manifest snapshots are parsed once and reused instead of on each rerun.
+# --------------------------------------------------------------------------
+@st.cache_resource(show_spinner="Loading local ClinPGx evidence...")
+def _cached_local_evidence() -> list[dict[str, Any]]:
+    """Return the manifest-declared evidence corpus, parsed once per session.
+
+    ``cache_resource`` keeps one shared read-only list rather than copying
+    ~34,000 records on every rerun. Nothing in the app mutates these records.
+    """
+    return load_local_evidence(ROOT)
 
 
 def load_records(uploaded_file: Any) -> list[dict[str, Any]]:
     """Load local evidence or a normalized JSON bundle."""
     if uploaded_file is None:
-        return load_local_evidence(ROOT)
+        return _cached_local_evidence()
     payload = json.loads(uploaded_file.getvalue().decode("utf-8"))
     if isinstance(payload, dict):
         payload = payload.get("annotations", [])
@@ -74,21 +114,36 @@ def _record_drugs(record: dict[str, Any]) -> set[str]:
     return {drug for drug in drugs if drug}
 
 
-def _status_label(value: str) -> str:
+@st.cache_data(show_spinner=False)
+def _corpus_facets(signature: str, _records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarize the loaded corpus in one pass, cached per evidence bundle.
+
+    ``signature`` is the cache key; ``_records`` is excluded from hashing
+    because the list itself is large and already identified by the signature.
+    """
+    genes: set[str] = set()
+    drugs: set[str] = set()
+    gene_counts: dict[str, int] = {}
+    for record in _records:
+        record_genes = _record_genes(record)
+        genes |= record_genes
+        drugs |= _record_drugs(record)
+        for symbol in record_genes:
+            gene_counts[symbol] = gene_counts.get(symbol, 0) + 1
+    top_genes = dict(sorted(gene_counts.items(), key=lambda item: -item[1])[:10])
     return {
-        "supported": "Reference evidence found",
-        "indeterminate": "Evidence is indeterminate",
-        "unsupported": "No matching record in this dataset",
-        "not_assessed": "Not assessed",
-        "phenotype_translated": "Phenotype from source table",
-        "mapped": "Mapped in source table",
-        "not_in_table": "Not listed in source table",
-        "invalid_format": "Not a star-allele diplotype",
-        "unsupported_gene": "No diplotype table for this gene",
-        "table_unavailable": "Source table unavailable",
-        "available": "Available",
-        "unavailable": "Unavailable",
-    }.get(value, value.replace("_", " ").capitalize())
+        "genes": sorted(genes),
+        "drugs": sorted(drugs, key=str.casefold),
+        "top_genes": top_genes,
+        "record_count": len(_records),
+    }
+
+
+# --------------------------------------------------------------------------
+# Small shared rendering helpers.
+# --------------------------------------------------------------------------
+def _status_label(value: str) -> str:
+    return STATUS_LABELS.get(value, value.replace("_", " ").capitalize())
 
 
 def _display_value(value: Any) -> str:
@@ -111,60 +166,215 @@ def _source_link(record: dict[str, Any]) -> str:
     return str(url) if isinstance(url, str) and url.startswith(("https://", "http://")) else ""
 
 
+def _source_table(rows: list[dict[str, Any]], *, link_column: str = "Source link") -> None:
+    """Render one source table. The link-column config lives here, not at every call site."""
+    if not rows:
+        return
+    config = {link_column: st.column_config.LinkColumn("Source", display_text="Open")} if link_column in rows[0] else {}
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config=config)
+
+
+EMPTY_CELL_VALUES = {"", "Not supplied", "Not specified in this record"}
+
+
+def _without_empty_columns(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Drop columns that hold no value for any visible row, so tables stay narrow."""
+    if not rows:
+        return rows
+    keep = [column for column in rows[0] if any(row.get(column) not in EMPTY_CELL_VALUES for row in rows)]
+    return [{column: row[column] for column in keep} for row in rows]
+
+
+def _status_banner(status: str) -> None:
+    tone = " gs-positive" if status in POSITIVE_STATUSES else ""
+    st.markdown(f'<div class="gs-status{tone}" role="status">{_status_label(status)}</div>', unsafe_allow_html=True)
+
+
+def _metrics(items: list[tuple[str, Any]]) -> None:
+    """Render a single row of metric tiles."""
+    for column, (label, value) in zip(st.columns(len(items)), items):
+        column.metric(label, value)
+
+
+def _record_inspector(records: list[dict[str, Any]], *, title: str, key: str) -> None:
+    """One expander holding the raw source fields, instead of one expander per row."""
+    if not records:
+        return
+    with st.expander(title):
+        options = list(range(len(records)))
+        chosen = st.selectbox(
+            "Record", options, key=key,
+            format_func=lambda index: _display_value(
+                records[index].get("clinpgx_id") or f"source row {records[index].get('source_row_number')}"
+            ),
+        )
+        record = records[chosen]
+        url = _source_link(record)
+        if url:
+            st.markdown(f"[Open ClinPGx source record]({url})")
+        st.json(record.get("raw") or {}, expanded=False)
+
+
+# --------------------------------------------------------------------------
+# Pages.
+# --------------------------------------------------------------------------
+def _render_overview(facets: dict[str, Any]) -> None:
+    st.subheader("Overview")
+    st.write(
+        "GenoScript-PGx matches a gene and drug to ClinPGx source records, and translates a "
+        "star-allele diplotype using the CPIC source tables. Every result keeps its source identifier and row."
+    )
+    _metrics([
+        ("Evidence records", f"{facets['record_count']:,}"),
+        ("Genes", f"{len(facets['genes']):,}"),
+        ("Drugs", f"{len(facets['drugs']):,}"),
+        ("Diplotype tables", str(len(DIPLOTYPE_GENES))),
+    ])
+    st.divider()
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        st.markdown("**Genes with the most loaded evidence records**")
+        top_genes = facets["top_genes"]
+        if top_genes:
+            st.bar_chart(
+                pd.DataFrame({"Records": list(top_genes.values())}, index=list(top_genes.keys())),
+                horizontal=True, color="#176B70", height=300,
+            )
+            st.caption("Record counts in this session's snapshot. A record may reference more than one gene.")
+        else:
+            st.caption("No records are loaded.")
+    with right:
+        st.markdown("**How an analysis runs**")
+        st.markdown(
+            "1. Choose a gene and a drug.\n"
+            "2. Optionally add a star-allele diplotype.\n"
+            "3. Matching ClinPGx records are retrieved.\n"
+            "4. The diplotype is looked up in the CPIC table.\n"
+            "5. Source rows and uncertainty are shown."
+        )
+        st.markdown("**Not provided**")
+        st.markdown(
+            "- Dose or prescribing recommendations.\n"
+            "- Patient outcome prediction.\n"
+            "- Diplotype translation outside "
+            + ", ".join(DIPLOTYPE_GENES) + "."
+        )
+    with st.expander("Data sources and coverage"):
+        st.write(
+            "Reference evidence comes from local ClinPGx / PharmGKB manifest snapshots, verified by SHA-256 "
+            "before use. Genotype-to-phenotype lookup uses the ClinPGx/CPIC Diplotype_Phenotype_Table workbooks "
+            f"for {', '.join(DIPLOTYPE_GENES)}; no table was supplied for CYP3A4, so its diplotypes are not translated."
+        )
+        if facets["genes"]:
+            st.caption("Example gene symbols in the loaded records: " + ", ".join(facets["genes"][:14]))
+        st.caption("Reference evidence only. Clinician review is required.")
+
+
+def _render_diplotype(translation: dict[str, Any] | None) -> None:
+    """Show the deterministic source-table lookup exactly as the source states it."""
+    if not translation:
+        return
+    status = translation.get("status") or "unknown"
+    if status == "mapped":
+        source = translation.get("source") or {}
+        st.markdown(f"**Source phenotype:** {translation['phenotype']}")
+        st.caption(
+            f"Activity score as written in the source: {_display_value(translation.get('activity_score'))} · "
+            f"matched {translation.get('matched_diplotype')} · "
+            f"{Path(str(source.get('source_file'))).name}, row {source.get('source_row_number')}"
+        )
+    else:
+        st.markdown(f"**Genotype-to-phenotype lookup:** {_status_label(status)}")
+        st.caption(translation.get("message", ""))
+    with st.expander("Diplotype lookup details"):
+        rows = [
+            ("Lookup status", _status_label(status)),
+            ("Diplotype entered", _display_value(translation.get("input"))),
+            ("Matched source diplotype", _display_value(translation.get("matched_diplotype"))),
+            ("Source phenotype", _display_value(translation.get("phenotype"))),
+            ("Source activity score", _display_value(translation.get("activity_score"))),
+            ("Source EHR priority notation", _display_value(translation.get("ehr_priority"))),
+        ]
+        source = translation.get("source") or {}
+        if source:
+            rows.append(("Source", f"{source.get('source_file')} · sheet {source.get('sheet')} · row {source.get('source_row_number')}"))
+        st.table({"Field": [label for label, _ in rows], "Value": [value for _, value in rows]})
+        st.caption("Lookup only: values are copied from the source table. No activity score is calculated and no dose is recommended.")
+
+
+def _render_result(result: dict[str, Any]) -> None:
+    st.subheader("Analysis summary")
+    _status_banner(result["evidence_status"])
+    patient_status = result["patient_interpretation_status"]
+    _metrics([
+        ("Gene", result["gene"]),
+        ("Drug", result["drug"]),
+        ("Source records", f"{len(result['evidence']):,}"),
+        ("Guideline records", str(len(result["guidelines"]))),
+        ("Patient interpretation", METRIC_STATUS_LABELS.get(patient_status, _status_label(patient_status))),
+    ])
+    st.divider()
+    translation = result.get("diplotype_translation")
+    _render_diplotype(translation)
+    if translation and translation.get("status") == "mapped":
+        # The engine sentence repeats the phenotype shown above, so only its
+        # safety clause is surfaced here; the full wording stays in the expander.
+        st.caption("Source-table lookup only: no dose or drug-selection recommendation is made. Review the drug-specific guideline evidence with a clinician.")
+    else:
+        st.write(result["interpretation"])
+    if result["uncertainties"]:
+        st.markdown("**Uncertainty and limitations**")
+        st.markdown("\n".join(f"- {note}" for note in result["uncertainties"]))
+    with st.expander("Query and reference details"):
+        drug_record = result.get("drug_record") or {}
+        rows = [
+            ("Genotype / star allele supplied", _display_value(result["genotype_provided"])),
+            ("Phenotype supplied", _display_value(result["phenotype_provided"])),
+            ("Retrieval method", _display_value(result["retrieval_method"])),
+            ("Records examined", _display_value(result["retrieved_record_count"])),
+            ("Guideline index status", _status_label(result["guideline_status"])),
+            ("Interpretation", result["interpretation"]),
+            ("Drug reference", f"{drug_record.get('name', 'Not matched')} · ClinPGx ID {drug_record.get('clinpgx_id') or 'not supplied'}"),
+        ]
+        st.table({"Field": [label for label, _ in rows], "Value": [value for _, value in rows]})
+    st.caption(result["disclaimer"])
+
+
 def _render_evidence(result: dict[str, Any]) -> None:
     evidence = result["evidence"]
+    st.subheader("Variant and gene-drug annotations")
     if not evidence:
         st.info("There are no matching source records to display for this query.")
         return
-    st.subheader("Variant and gene–drug annotations")
-    st.caption("Grouped by source annotation type. These records summarize reference evidence, not a patient-specific recommendation.")
     annotation_types = sorted({str(record.get("annotation_type") or "ClinPGx annotation") for record in evidence})
-    selected_type = st.selectbox("Annotation type", ["All types", *annotation_types])
-    query = st.text_input("Filter matching annotations", placeholder="Search ID, variant, association, or source")
-    visible = []
+    filter_column, search_column = st.columns([1, 1], gap="medium")
+    selected_type = filter_column.selectbox("Annotation type", ["All types", *annotation_types])
+    query = search_column.text_input("Filter matching annotations", placeholder="Search ID, variant, association, or source")
+    visible: list[tuple[dict[str, Any], dict[str, str]]] = []
     for record in evidence:
         raw = record.get("raw") if isinstance(record.get("raw"), dict) else {}
         row = {
+            "Type": str(record.get("annotation_type") or "ClinPGx annotation"),
             "Annotation ID": _display_value(record.get("clinpgx_id")),
             "Variant / allele": _variant_label(raw),
-            "Drug": result["drug"],
             "Reported association": _display_value(record.get("association_raw")),
-            "Source dataset": _display_value(record.get("source_dataset")),
             "Source row": _display_value(record.get("source_row_number")),
             "Source link": _source_link(record),
         }
-        haystack = " ".join(row.values()).casefold()
-        row_type = str(record.get("annotation_type") or "ClinPGx annotation")
-        type_matches = selected_type == "All types" or row_type == selected_type
-        if type_matches and (not query.strip() or query.strip().casefold() in haystack):
+        type_matches = selected_type == "All types" or row["Type"] == selected_type
+        if type_matches and (not query.strip() or query.strip().casefold() in " ".join(row.values()).casefold()):
             visible.append((record, row))
-    if query.strip():
-        st.caption(f"{len(visible)} of {len(evidence)} matching records match this filter.")
     if not visible:
         st.info("No annotation records match that filter.")
         return
     page_count = (len(visible) + PAGE_SIZE - 1) // PAGE_SIZE
-    page = st.selectbox("Results page", list(range(1, page_count + 1)), format_func=lambda value: f"{value} of {page_count}")
-    page_records = visible[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
-    grouped: dict[str, list[tuple[dict[str, Any], dict[str, str]]]] = {}
-    for record, row in page_records:
-        grouped.setdefault(str(record.get("annotation_type") or "ClinPGx annotation"), []).append((record, row))
-    for annotation_type, entries in grouped.items():
-        st.markdown(f"**{annotation_type}** · {len(entries)} shown")
-        st.dataframe(
-            pd.DataFrame([row for _, row in entries]),
-            hide_index=True,
-            width="stretch",
-            column_config={"Source link": st.column_config.LinkColumn("Source", display_text="Open source")},
-        )
-        for index, (record, _) in enumerate(entries, start=(page - 1) * PAGE_SIZE + 1):
-            identifier = record.get("clinpgx_id") or f"source row {record.get('source_row_number') or index}"
-            with st.expander(f"Original source fields · {_display_value(identifier)}"):
-                url = _source_link(record)
-                if url:
-                    st.markdown(f"[Open ClinPGx source record]({url})")
-                st.json(record.get("raw") or {}, expanded=False)
-    st.caption(f"Showing {len(page_records)} of {len(visible)} filtered records; all matching records remain available in the result.")
+    page = 1
+    if page_count > 1:
+        page = st.selectbox("Results page", list(range(1, page_count + 1)), format_func=lambda value: f"Page {value} of {page_count}")
+    page_entries = visible[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
+    _source_table(_without_empty_columns([row for _, row in page_entries]))
+    st.caption(f"Showing {len(page_entries)} of {len(visible)} matching records ({len(evidence):,} retrieved in total).")
+    _record_inspector([record for record, _ in page_entries], title="Inspect original source fields", key="evidence_inspector")
 
 
 def _render_guidelines(result: dict[str, Any]) -> None:
@@ -173,129 +383,46 @@ def _render_guidelines(result: dict[str, Any]) -> None:
     if not guidelines:
         st.caption("No matching guideline or drug-label index records were returned for this pair.")
         return
-    st.caption("These are source index records. Their presence does not mean that a patient-specific recommendation was assessed.")
-    rows = [{
+    st.caption("Source index records. Their presence does not mean a patient-specific recommendation was assessed.")
+    _source_table([{
         "Record type": _display_value(record.get("annotation_type")),
         "Name / guideline": _display_value(record.get("name")),
         "Evidence level": _display_value(record.get("evidence_level")),
         "ClinPGx ID": _display_value(record.get("clinpgx_id")),
-        "Source dataset": _display_value(record.get("source_dataset")),
         "Source row": _display_value(record.get("source_row_number")),
         "Source link": _source_link(record),
-    } for record in guidelines]
-    st.dataframe(
-        pd.DataFrame(rows),
-        hide_index=True,
-        width="stretch",
-        column_config={"Source link": st.column_config.LinkColumn("Source", display_text="Open source")},
-    )
-    for record in guidelines:
-        with st.expander(f"Original guideline fields · {_display_value(record.get('clinpgx_id') or record.get('source_row_number'))}"):
-            url = _source_link(record)
-            if url:
-                st.markdown(f"[Open ClinPGx source record]({url})")
-            st.json(record.get("raw") or {}, expanded=False)
+    } for record in guidelines])
+    _record_inspector(guidelines, title="Inspect original guideline fields", key="guideline_inspector")
 
 
-def _render_diplotype(translation: dict[str, Any] | None) -> None:
-    """Show the deterministic source-table lookup exactly as the source states it."""
-    if not translation:
-        return
-    st.markdown("**Genotype-to-phenotype lookup (ClinPGx/CPIC diplotype table)**")
-    status = translation.get("status") or "unknown"
-    rows = [
-        ("Lookup status", _status_label(status)),
-        ("Diplotype entered", _display_value(translation.get("input"))),
-        ("Matched source diplotype", _display_value(translation.get("matched_diplotype"))),
-        ("Source phenotype", _display_value(translation.get("phenotype"))),
-        ("Source activity score", _display_value(translation.get("activity_score"))),
-        ("Source EHR priority notation", _display_value(translation.get("ehr_priority"))),
-    ]
-    source = translation.get("source") or {}
-    if source:
-        rows.append(("Source", f"{source.get('source_file')} · sheet {source.get('sheet')} · row {source.get('source_row_number')}"))
-    st.table({"Field": [label for label, _ in rows], "Value": [value for _, value in rows]})
-    if status != "mapped":
-        st.caption(translation.get("message", ""))
-    st.caption("Lookup only: values are copied from the source table. No activity score is calculated and no dose is recommended.")
-
-
-def _render_result(result: dict[str, Any]) -> None:
-    st.subheader("Analysis summary")
-    if result["evidence_status"] == "supported":
-        st.markdown(f'<div class="gs-status gs-positive" role="status">{_status_label(result["evidence_status"])}</div>', unsafe_allow_html=True)
-    elif result["evidence_status"] == "indeterminate":
-        st.markdown(f'<div class="gs-status" role="status">{_status_label(result["evidence_status"])}</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="gs-status" role="status">{_status_label(result["evidence_status"])}</div>', unsafe_allow_html=True)
-    first, second, third, fourth = st.columns(4)
-    for column, label, value in (
-        (first, "Gene", result["gene"]),
-        (second, "Drug", result["drug"]),
-        (third, "Reference records", len(result["evidence"])),
-        (fourth, "Patient interpretation", _status_label(result["patient_interpretation_status"])),
-    ):
-        column.markdown(f"**{label}**")
-        column.write(value)
-    annotation_types = sorted({str(record.get("annotation_type") or "ClinPGx annotation") for record in result["evidence"]})
-    st.markdown("**Evidence summary**")
-    st.write(f"Annotation types: {', '.join(annotation_types) if annotation_types else 'None returned'}")
-    st.write(f"Guideline and label index: {len(result['guidelines'])} record(s) · {_status_label(result['guideline_status'])}")
-    st.markdown("**Patient-specific information**")
-    st.write(f"Genotype/star allele: {_display_value(result['genotype_provided'])} · Phenotype: {_display_value(result['phenotype_provided'])}")
-    st.write(result["interpretation"])
-    _render_diplotype(result.get("diplotype_translation"))
-    st.markdown("**Uncertainty and limitations**")
-    for note in result["uncertainties"]:
-        st.write(f"- {note}")
-    if result.get("drug_record"):
-        drug_record = result["drug_record"]
-        st.caption(f"Drug reference: {drug_record['name']} · ClinPGx ID {drug_record['clinpgx_id'] or 'not supplied'}")
-    st.caption(result["disclaimer"])
-
-
-def _render_overview(records: list[dict[str, Any]]) -> None:
-    st.subheader("Overview")
-    st.write("GenoScript-PGx retrieves gene–drug evidence from local ClinPGx reference data for review.")
-    genes = sorted({gene for record in records for gene in _record_genes(record)})
-    left, right = st.columns([2, 1])
-    with left:
-        st.markdown("**Current workflow**")
-        st.write("Select a gene and drug, add genotype or phenotype information if available, and review matched source records.")
-        st.markdown("**Reference source and coverage**")
-        st.write("ClinPGx / PharmGKB local manifest snapshots")
-        st.write(f"{len(genes):,} distinct gene symbols are present in the loaded records.")
-        if genes:
-            st.caption("Examples from loaded records: " + ", ".join(genes[:12]))
-        st.write(f"{len(records):,} normalized records are available in this session.")
-    with right:
-        st.markdown("**Use**")
-        st.write("Reference evidence only. Clinician review is required.")
-        st.markdown("**Status**")
-        st.write("Evidence retrieval active · diplotype-to-phenotype lookup available for CYP2C9, CYP2C19 and CYP2D6")
-
-
-def _render_analysis(records: list[dict[str, Any]], uploaded: Any) -> None:
+def _render_analysis(records: list[dict[str, Any]], facets: dict[str, Any], uploaded: Any) -> None:
     st.subheader("Pharmacogenomic analysis")
     if not records:
         st.warning("No evidence records are loaded. Restore the manifest-declared source data or upload a normalized evidence bundle.")
         return
-    gene_values = sorted({gene for record in records for gene in _record_genes(record)})
-    gene_options = ["Select a gene", *gene_values, CUSTOM_OPTION]
-    drug_values = sorted({drug for record in records for drug in _record_drugs(record)}, key=str.casefold)
-    drug_options = ["Select a drug", *drug_values, CUSTOM_OPTION]
+    gene_options = ["Select a gene", *facets["genes"], CUSTOM_OPTION]
+    drug_options = ["Select a drug", *facets["drugs"], CUSTOM_OPTION]
     existing_gene = st.session_state.get("analysis_gene")
     default_gene = existing_gene if existing_gene in gene_options else "Select a gene"
+    existing_drug = st.session_state.get("analysis_drug")
+    default_drug = existing_drug if existing_drug in drug_options else "Select a drug"
     with st.form("query"):
-        gene_choice = st.selectbox("Gene", gene_options, index=gene_options.index(default_gene), help="Choices come from genes represented in the loaded evidence bundle.")
-        custom_gene = st.text_input("Or enter a gene symbol", placeholder="For a gene not listed above")
-        existing_drug = st.session_state.get("analysis_drug")
-        default_drug = existing_drug if existing_drug in drug_options else "Select a drug"
-        drug_choice = st.selectbox("Drug", drug_options, index=drug_options.index(default_drug), help="Choices are based on drugs represented in the loaded evidence bundle.")
-        custom_drug = st.text_input("Or enter a drug name", placeholder="For a drug not listed above")
-        genotype = st.text_input("Genotype / star allele (optional)", placeholder="Star-allele diplotype, e.g. *1/*3 (CYP2C9, CYP2C19, CYP2D6 only)")
-        phenotype = st.text_input("Phenotype (optional)", placeholder="Enter a known phenotype, if available")
-        submitted = st.form_submit_button("Review evidence", type="primary")
+        gene_column, drug_column = st.columns(2, gap="large")
+        with gene_column:
+            st.markdown("**Gene and genotype**")
+            gene_choice = st.selectbox("Gene", gene_options, index=gene_options.index(default_gene), help="Choices come from genes represented in the loaded evidence bundle.")
+            custom_gene = st.text_input("Or enter a gene symbol", placeholder="For a gene not listed above")
+            genotype = st.text_input(
+                "Genotype / star allele (optional)",
+                placeholder="e.g. *1/*3",
+                help="Star-allele diplotype. Translated for " + ", ".join(DIPLOTYPE_GENES) + " only.",
+            )
+        with drug_column:
+            st.markdown("**Drug and known phenotype**")
+            drug_choice = st.selectbox("Drug", drug_options, index=drug_options.index(default_drug), help="Choices are based on drugs represented in the loaded evidence bundle.")
+            custom_drug = st.text_input("Or enter a drug name", placeholder="For a drug not listed above")
+            phenotype = st.text_input("Phenotype (optional)", placeholder="Enter a known phenotype, if available", help="Retained as user input and compared against the source table.")
+        submitted = st.form_submit_button("Review evidence", type="primary", width="stretch")
     if submitted:
         st.session_state.pop("last_result", None)
         selected_gene = custom_gene.strip() if custom_gene.strip() else ("" if gene_choice in {"Select a gene", CUSTOM_OPTION} else gene_choice)
@@ -333,7 +460,14 @@ def _render_sources() -> None:
         st.info("Run an analysis to inspect its source records here.")
         return
     st.write(f"Source records retrieved for **{result['gene']} · {result['drug']}**.")
+    _metrics([
+        ("Annotation records", f"{len(result['evidence']):,}"),
+        ("Guideline records", str(len(result["guidelines"]))),
+        ("Evidence status", METRIC_STATUS_LABELS.get(result["evidence_status"], _status_label(result["evidence_status"]))),
+    ])
+    st.divider()
     _render_evidence(result)
+    st.divider()
     _render_guidelines(result)
 
 
@@ -343,23 +477,30 @@ def _render_ai_explanation() -> None:
     if not result:
         st.info("Run an analysis before requesting an explanation.")
         return
-    st.write("Gemini may select exact fields from the retrieved records. Every displayed sentence is assembled locally from a verified source value; free-form generated clinical claims are not displayed.")
+    st.write(
+        "Gemini may select exact fields from the retrieved records. Every displayed sentence is assembled locally "
+        "from a verified source value; free-form generated clinical claims are not displayed."
+    )
+    st.caption("Optional feature. The rest of the application works without a Gemini API key.")
     if st.button("Generate verified explanation", type="primary"):
         # The button itself is the generation control; analysis/status checks do not call Gemini.
         result["ai_explanation"] = explain_evidence(result)
         st.session_state["last_result"] = result
     explanation = result.get("ai_explanation") or explanation_status()
+    st.divider()
     if not explanation.get("available"):
         st.info(explanation["reason"])
-        st.caption("Deterministic evidence summary")
+        st.markdown("**Application-generated summary (no AI involved)**")
         _render_result(result)
         return
+    st.markdown("**Gemini-selected source facts**")
     st.markdown(explanation["text"])
     for claim in explanation["claims"]:
         citation = f"ClinPGx ID `{claim['clinpgx_id']}`"
         if claim.get("source_url"):
             citation = f"[{citation}]({claim['source_url']})"
         st.write(f"{claim['text']} {citation}")
+    st.caption("Each statement above was checked against its cited local record before display.")
 
 
 def _render_explainability() -> None:
@@ -375,40 +516,40 @@ def _render_explainability() -> None:
         st.info("Run an analysis to inspect which source records contributed to its evidence status.")
         return
     details = explain_evidence_contributions(result)
-    st.markdown("**Result basis**")
-    st.write(f"Retrieval: {details['retrieval_method']}")
-    st.write(f"Reference evidence: {_status_label(details['evidence_status'])}")
-    st.write(f"Patient interpretation: {_status_label(details['patient_interpretation_status'])}")
+    _metrics([
+        ("Reference evidence", METRIC_STATUS_LABELS.get(details["evidence_status"], _status_label(details["evidence_status"]))),
+        ("Patient interpretation", METRIC_STATUS_LABELS.get(details["patient_interpretation_status"], _status_label(details["patient_interpretation_status"]))),
+        ("Contributing groups", str(len(details["annotation_groups"]))),
+        ("Guideline records", str(len(details["guidelines"]))),
+    ])
     st.write(details["explanation"])
+    st.divider()
     st.markdown("**Retrieved annotation contributions**")
     if not details["annotation_groups"]:
-        st.write("No source annotation rows contributed to this result.")
+        st.caption("No source annotation rows contributed to this result.")
     for group in details["annotation_groups"]:
-        st.markdown(f"**{group['annotation_type']}** - {group['record_count']} record(s)")
-        rows = [{
-            "ClinPGx ID": _display_value(record["clinpgx_id"]),
-            "Association": _display_value(record["association_raw"]),
-            "Dataset": _display_value(record["source_dataset"]),
-            "Source row": _display_value(record["source_row_number"]),
-            "Source link": record["source_url"] if isinstance(record.get("source_url"), str) and record["source_url"].startswith("https://") else "",
-        } for record in group["records"]]
-        if rows:
-            st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Source link": st.column_config.LinkColumn("Source", display_text="Open source")})
+        with st.expander(f"{group['annotation_type']} · {group['record_count']} record(s)"):
+            _source_table([{
+                "ClinPGx ID": _display_value(record["clinpgx_id"]),
+                "Association": _display_value(record["association_raw"]),
+                "Dataset": _display_value(record["source_dataset"]),
+                "Source row": _display_value(record["source_row_number"]),
+                "Source link": _source_link(record),
+            } for record in group["records"]])
     st.markdown("**Guideline contributions**")
     if details["guidelines"]:
-        rows = [{
+        _source_table([{
             "Record type": _display_value(row["annotation_type"]),
             "ClinPGx ID": _display_value(row["clinpgx_id"]),
             "Evidence level": _display_value(row["evidence_level"]),
-            "Source": row["source_url"] if isinstance(row.get("source_url"), str) and row["source_url"].startswith("https://") else "",
-        } for row in details["guidelines"]]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", column_config={"Source": st.column_config.LinkColumn("Source", display_text="Open source")})
+            "Source link": _source_link(row),
+        } for row in details["guidelines"]])
     else:
-        st.write("No guideline or drug-label index records were retrieved.")
-    st.markdown("**Patient information used**")
-    st.write(f"Genotype provided: {'Yes' if details['genotype_provided'] else 'No'} - Phenotype provided: {'Yes' if details['phenotype_provided'] else 'No'}")
-    st.write(f"Missing patient fields: {', '.join(details['missing_patient_fields']) if details['missing_patient_fields'] else 'None'}")
-    st.write(details["patient_reason"])
+        st.caption("No guideline or drug-label index records were retrieved.")
+    with st.expander("Patient information used"):
+        st.write(f"Genotype provided: {'Yes' if details['genotype_provided'] else 'No'} · Phenotype provided: {'Yes' if details['phenotype_provided'] else 'No'}")
+        st.write(f"Missing patient fields: {', '.join(details['missing_patient_fields']) if details['missing_patient_fields'] else 'None'}")
+        st.write(details["patient_reason"])
 
 
 def _render_ml_model_analysis() -> None:
@@ -426,57 +567,128 @@ def _render_ml_model_analysis() -> None:
         return
     metadata = bundle["metadata"]
     dataset = metadata["dataset"]
+    evaluation = metadata["evaluation"]
     st.write(f"**Task:** estimate GDSC2 in-vitro {metadata['target']} for {dataset['drug']} from matched baseline Sanger RNA-seq in cancer cell lines.")
-    st.caption(f"{dataset['observations']} unique cell models; {dataset['input_features']:,} original gene features; {metadata['train_observations']} training and {metadata['test_observations']} held-out cell lines; {metadata['cv_folds']}-fold grouped cross-validation.")
-    st.caption("Preprocessing and feature selection were fitted inside training folds. Entire Sanger model IDs were held out together.")
-    model_labels = {"ridge": "Ridge regression", "random_forest": "Random Forest", "xgboost": "XGBoost"}
-    selected_model = st.selectbox("Selected model", list(metadata["evaluation"]), format_func=lambda value: model_labels.get(value, value))
-    selected_report = metadata["evaluation"][selected_model]
-    st.write(f"**Selected model holdout:** MAE {selected_report['test']['mae']:.3f}; RMSE {selected_report['test']['rmse']:.3f}; R2 {selected_report['test']['r2']:.3f}.")
-    comparison = []
-    for name, report in metadata["evaluation"].items():
-        comparison.append({
-            "Model": model_labels.get(name, name),
-            "CV MAE (mean +/- SD)": f"{report['cv']['mae']['mean']:.3f} +/- {report['cv']['mae']['std']:.3f}",
-            "CV RMSE (mean +/- SD)": f"{report['cv']['rmse']['mean']:.3f} +/- {report['cv']['rmse']['std']:.3f}",
-            "CV R2 (mean +/- SD)": f"{report['cv']['r2']['mean']:.3f} +/- {report['cv']['r2']['std']:.3f}",
+    _metrics([
+        ("Cell models", f"{dataset['observations']:,}"),
+        ("Gene features", f"{dataset['input_features']:,}"),
+        ("Training lines", f"{metadata['train_observations']:,}"),
+        ("Held-out lines", f"{metadata['test_observations']:,}"),
+        ("CV folds", str(metadata["cv_folds"])),
+    ])
+    st.caption("Preprocessing and feature selection were fitted inside training folds of the grouped cross-validation. Entire Sanger model IDs were held out together.")
+    st.divider()
+    st.markdown("**Held-out performance**")
+    labels = [MODEL_LABELS.get(name, name).replace(" regression", "") for name in evaluation]
+    error_column, fit_column = st.columns(2, gap="large")
+    with error_column:
+        st.bar_chart(
+            pd.DataFrame({
+                "MAE": [report["test"]["mae"] for report in evaluation.values()],
+                "RMSE": [report["test"]["rmse"] for report in evaluation.values()],
+            }, index=labels),
+            color=["#17364D", "#176B70"], height=260, stack=False,
+        )
+        st.caption("Prediction error in natural-log IC50 units. Lower is better.")
+    with fit_column:
+        st.bar_chart(
+            pd.DataFrame({"R2": [report["test"]["r2"] for report in evaluation.values()]}, index=labels),
+            color="#176B70", height=260,
+        )
+        st.caption("Proportion of held-out variance explained. Higher is better; R2 may be negative.")
+    selected_model = st.selectbox("Selected model", list(evaluation), format_func=lambda value: MODEL_LABELS.get(value, value))
+    selected_report = evaluation[selected_model]
+    _metrics([
+        ("Holdout MAE", f"{selected_report['test']['mae']:.3f}"),
+        ("Holdout RMSE", f"{selected_report['test']['rmse']:.3f}"),
+        ("Holdout R2", f"{selected_report['test']['r2']:.3f}"),
+        ("CV R2 (mean)", f"{selected_report['cv']['r2']['mean']:.3f}"),
+    ])
+    with st.expander("Full cross-validation and holdout table"):
+        st.dataframe(pd.DataFrame([{
+            "Model": MODEL_LABELS.get(name, name),
+            "CV MAE": f"{report['cv']['mae']['mean']:.3f} +/- {report['cv']['mae']['std']:.3f}",
+            "CV RMSE": f"{report['cv']['rmse']['mean']:.3f} +/- {report['cv']['rmse']['std']:.3f}",
+            "CV R2": f"{report['cv']['r2']['mean']:.3f} +/- {report['cv']['r2']['std']:.3f}",
             "Holdout MAE": f"{report['test']['mae']:.3f}",
             "Holdout RMSE": f"{report['test']['rmse']:.3f}",
             "Holdout R2": f"{report['test']['r2']:.3f}",
-        })
-    st.dataframe(pd.DataFrame(comparison), use_container_width=True, hide_index=True)
-    st.caption("Lower MAE/RMSE is better. R2 may be negative. Values describe this held-out cell-line assay split only.")
+        } for name, report in evaluation.items()]), hide_index=True, width="stretch")
+        st.caption("Values describe this held-out cell-line assay split only, not clinical performance.")
     shap_metadata = metadata.get("shap", {})
     plot_path = ROOT / "data" / "processed" / str(shap_metadata.get("plot") or "")
+    st.divider()
     if selected_model == "random_forest" and plot_path.is_file():
-        st.markdown("#### Random Forest TreeSHAP")
+        st.markdown("**Random Forest TreeSHAP**")
         st.caption("Global mean absolute SHAP contributions for held-out cell lines. These describe model behavior, not causal effects or ClinPGx evidence.")
-        st.image(str(plot_path), use_container_width=True)
+        st.image(str(plot_path), width="stretch")
         summary = shap_metadata.get("summary", [])
         if summary:
-            st.dataframe(pd.DataFrame(summary).rename(columns={"feature": "Gene feature", "mean_abs_shap": "Mean absolute SHAP"}), use_container_width=True, hide_index=True)
+            with st.expander("Mean absolute SHAP by gene feature"):
+                st.dataframe(
+                    pd.DataFrame(summary).rename(columns={"feature": "Gene feature", "mean_abs_shap": "Mean absolute SHAP"}),
+                    hide_index=True, width="stretch",
+                )
         explanations = shap_metadata.get("holdout_explanations", [])
         if explanations:
-            chosen = st.selectbox("Held-out cell model for individual explanation", [item["sample_id"] for item in explanations])
-            detail = next(item for item in explanations if item["sample_id"] == chosen)
-            st.write(f"**Observed assay LN_IC50:** {detail['actual_ln_ic50']:.3f} - **Random Forest estimate:** {detail['predicted_ln_ic50']:.3f}")
-            table = pd.DataFrame(detail["contributions"]).rename(columns={"feature": "Gene feature", "shap_value": "SHAP contribution", "feature_value": "Transformed expression"})
-            st.dataframe(table, use_container_width=True, hide_index=True)
+            with st.expander("Individual held-out cell-line explanation"):
+                chosen = st.selectbox("Held-out cell model", [item["sample_id"] for item in explanations])
+                detail = next(item for item in explanations if item["sample_id"] == chosen)
+                _metrics([
+                    ("Observed LN_IC50", f"{detail['actual_ln_ic50']:.3f}"),
+                    ("Model estimate", f"{detail['predicted_ln_ic50']:.3f}"),
+                ])
+                st.dataframe(
+                    pd.DataFrame(detail["contributions"]).rename(columns={
+                        "feature": "Gene feature", "shap_value": "SHAP contribution", "feature_value": "Transformed expression",
+                    }), hide_index=True, width="stretch",
+                )
     elif selected_model != "random_forest":
         st.info("TreeSHAP is registered for the Random Forest model. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
     for name, reason in metadata.get("skipped_models", {}).items():
-        st.caption(f"{model_labels.get(name, name)} was not trained in this run: {reason}")
-    st.markdown("#### Data and limitations")
-    st.write("GDSC2 fitted dose-response and Cell Model Passports Sanger RNA-seq FPKM are joined by Sanger model ID. One row represents a cancer cell line measured against Cisplatin; repeated response curves per model are median-aggregated. GDSC permits research and educational use under the Sanger data-use policy; this app does not redistribute its files.")
-    for limitation in metadata.get("limitations", []):
-        st.caption(f"- {limitation}")
+        st.caption(f"{MODEL_LABELS.get(name, name)} was not trained in this run: {reason}")
+    with st.expander("Data provenance and limitations"):
+        st.write(
+            "GDSC2 fitted dose-response and Cell Model Passports Sanger RNA-seq FPKM are joined by Sanger model ID. "
+            "One row represents a cancer cell line measured against Cisplatin; repeated response curves per model are "
+            "median-aggregated. GDSC permits research and educational use under the Sanger data-use policy; this app "
+            "does not redistribute its files."
+        )
+        st.markdown("\n".join(f"- {limitation}" for limitation in metadata.get("limitations", [])))
 
 
 def _render_about() -> None:
     st.subheader("About the project")
-    st.write("GenoScript-PGx is an academic pharmacogenomics decision-support demonstration. It retrieves explicit gene–drug evidence from ClinPGx reference data and preserves identifiers and source fields for review.")
-    st.markdown("**Current limitations**")
-    st.write("The application does not translate genotype into phenotype, calculate activity scores or doses, or provide prescribing recommendations. No patient-level labelled outcome dataset is available for supervised prediction. Optional Gemini output is limited to exact source values that pass local identifier and value checks; free-form clinical claims are not displayed.")
+    st.write(
+        "GenoScript-PGx is an academic pharmacogenomics decision-support demonstration. It retrieves explicit "
+        "gene-drug evidence from ClinPGx reference data and preserves identifiers and source fields for review."
+    )
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.markdown("**What it does**")
+        st.markdown(
+            "- Exact gene and drug matching over local ClinPGx snapshots.\n"
+            f"- Diplotype-to-phenotype lookup from the CPIC source tables for {', '.join(DIPLOTYPE_GENES)}.\n"
+            "- Guideline and drug-label index retrieval.\n"
+            "- Optional Gemini notes restricted to verified source values.\n"
+            "- A separate research-only cell-line regression model with SHAP."
+        )
+    with right:
+        st.markdown("**What it does not do**")
+        st.markdown(
+            "- Calculate activity scores or recommend doses.\n"
+            "- Predict an individual patient's drug response.\n"
+            "- Translate diplotypes for genes without a source table, including CYP3A4.\n"
+            "- Translate rsID-level genotypes.\n"
+            "- Treat ClinPGx annotations as patient outcome labels."
+        )
+    with st.expander("Architecture and data sources"):
+        st.write(
+            "Streamlit and FastAPI both call the same interpretation service in `src/recommendation/engine.py`, so "
+            "the two interfaces cannot disagree. Evidence loading verifies each source file by SHA-256 against the "
+            "dataset manifest. The research model uses GDSC2 dose-response joined to Sanger RNA-seq, with grouped "
+            "splits by cell-line ID."
+        )
     st.caption("Educational project only. Evidence must be reviewed by a qualified clinician before clinical use.")
 
 
@@ -513,7 +725,7 @@ st.markdown("""
     [data-testid="stSidebar"] { background-color: var(--gs-pale-cyan) !important; border-right: 1px solid var(--gs-border); }
     [data-testid="stSidebar"] p, [data-testid="stSidebar"] label,
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { color: var(--gs-body) !important; }
-    [data-testid="stForm"] { border: 1px solid var(--gs-border); border-radius: 6px; padding: 1rem 1.2rem; background-color: #FFFFFF; }
+    [data-testid="stForm"] { border: 1px solid var(--gs-border); border-radius: 6px; padding: 1.1rem 1.3rem; background-color: #FFFFFF; }
     .stApp input, .stApp textarea, .stApp [data-baseweb="select"] > div {
         background-color: #FFFFFF !important; color: var(--gs-body) !important; border-color: var(--gs-border) !important;
     }
@@ -537,9 +749,14 @@ st.markdown("""
     .stApp [data-testid="stDataFrame"] { border: 1px solid var(--gs-border); }
     .stApp [data-testid="stExpander"] { background-color: #FFFFFF; border: 1px solid var(--gs-border); border-radius: 5px; }
     .stApp [data-testid="stExpander"] summary { color: var(--gs-body) !important; }
-    .stApp [data-testid="stTabs"] button { color: var(--gs-body) !important; }
-    .stApp [data-testid="stTabs"] button[aria-selected="true"] { color: var(--gs-deep-blue) !important; border-bottom-color: var(--gs-teal) !important; }
     .stApp a { color: var(--gs-deep-blue); }
+    /* Metric tiles: flat surfaces with a hairline border, not raised cards. */
+    .stApp [data-testid="stMetric"] {
+        background-color: #FFFFFF; border: 1px solid var(--gs-border); border-radius: 5px;
+        padding: 0.7rem 0.9rem;
+    }
+    .stApp [data-testid="stMetricLabel"] * { color: var(--gs-muted) !important; font-size: 13px !important; }
+    .stApp [data-testid="stMetricValue"] { color: var(--gs-deep-blue) !important; font-size: 21px !important; font-weight: 600; }
     .gs-status { background-color: var(--gs-pale-cyan); color: var(--gs-body); border-left: 4px solid var(--gs-deep-blue); padding: 0.65rem 0.85rem; margin: 0.25rem 0 0.9rem; }
     .gs-positive { background-color: var(--gs-pale-green); border-left-color: var(--gs-success); }
 </style>
@@ -547,7 +764,6 @@ st.markdown("""
 
 st.title("GenoScript-PGx")
 st.caption("Pharmacogenomics Decision Support System")
-st.write("ClinPGx evidence retrieval for research and academic review.")
 
 with st.sidebar:
     st.markdown("### Navigation")
@@ -568,11 +784,12 @@ try:
 except (OSError, ValueError, json.JSONDecodeError, UnicodeDecodeError) as exc:
     st.error(f"Could not load evidence: {exc}")
     records = []
+facets = _corpus_facets(evidence_signature, records)
 
 if page == "Overview":
-    _render_overview(records)
+    _render_overview(facets)
 elif page == "Pharmacogenomic Analysis":
-    _render_analysis(records, uploaded)
+    _render_analysis(records, facets, uploaded)
 elif page == "Evidence Sources":
     _render_sources()
 elif page == "AI Explanation":

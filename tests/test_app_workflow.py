@@ -34,7 +34,7 @@ def test_streamlit_review_evidence_avoids_unexpected_evidence_trusted_typeerror(
 
     assert not app.exception
     assert any("Reference evidence found" in item.value for item in app.markdown)
-    assert any(item.value == "Not assessed" for item in app.markdown)
+    assert any(item.value == "Not assessed" for item in app.metric)
     assert any("Variant and gene" in item.value for item in app.subheader)
     assert len(app.dataframe) >= 1
     assert len(app.expander) >= 1
@@ -157,11 +157,11 @@ def test_streamlit_workflow_handles_patient_inputs_and_unmatched_pair():
     text_inputs["Phenotype (optional)"].set_value("Intermediate metabolizer")
     app.button[0].click().run()
     assert not app.exception
-    assert any("Phenotype from source table" in item.value for item in app.markdown)
-    assert any("Genotype-to-phenotype lookup" in item.value for item in app.markdown)
-    assert any("Genotype/star allele: *1/*2" in item.value for item in app.markdown)
+    assert any(item.value == "Phenotype mapped" for item in app.metric)
+    assert any("Source phenotype:" in item.value for item in app.markdown)
     table_text = " ".join(str(table.value) for table in app.table)
     assert "CYP2C9 Intermediate Metabolizer" in table_text
+    assert "*1/*2" in table_text
 
     text_inputs = {item.label: item for item in app.text_input}
     text_inputs["Or enter a gene symbol"].set_value("CYP999")
@@ -169,3 +169,19 @@ def test_streamlit_workflow_handles_patient_inputs_and_unmatched_pair():
     app.button[0].click().run()
     assert not app.exception
     assert any("No matching record in this dataset" in item.value for item in app.markdown)
+
+
+def test_evidence_table_drops_columns_with_no_values():
+    """Narrow tables: a column that is empty for every visible row is not shown."""
+    from app.streamlit_app import _without_empty_columns
+
+    rows = [
+        {"Annotation ID": "PA1", "Variant / allele": "Not specified in this record", "Source row": "16"},
+        {"Annotation ID": "PA2", "Variant / allele": "Not specified in this record", "Source row": "21"},
+    ]
+    assert _without_empty_columns(rows) == [
+        {"Annotation ID": "PA1", "Source row": "16"},
+        {"Annotation ID": "PA2", "Source row": "21"},
+    ]
+    kept = _without_empty_columns([{"Annotation ID": "PA1", "Variant / allele": "rs4244285"}])
+    assert "Variant / allele" in kept[0]

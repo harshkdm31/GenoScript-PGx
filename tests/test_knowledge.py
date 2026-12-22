@@ -187,3 +187,21 @@ def test_unsupported_gene_genotype_is_not_translated():
     result = interpret_request("CYP3A4", "simvastatin", genotype="*1/*22", records=[], project_root=".")
     assert result["patient_interpretation_status"] == "indeterminate"
     assert result["diplotype_translation"]["status"] == "unsupported_gene"
+
+
+def test_guideline_reuse_of_matched_evidence_matches_a_full_scan():
+    """The engine's reuse path must select exactly the rows a full scan selects."""
+    from src.pgx.guidelines import get_guideline_records
+    from src.pgx.knowledge import load_local_evidence, query_evidence
+
+    root = Path(__file__).resolve().parents[1]
+    if not (root / "data" / "processed").is_dir():
+        pytest.skip("local ClinPGx snapshots are not installed")
+    records = load_local_evidence(root)
+    full_scan = get_guideline_records("CYP2C19", "clopidogrel", evidence=records, project_root=root)
+    reused = get_guideline_records(
+        "CYP2C19", "clopidogrel", project_root=root,
+        matched_evidence=query_evidence("CYP2C19", "clopidogrel", records),
+    )
+    assert reused["records"] == full_scan["records"]
+    assert reused["status"] == full_scan["status"]
