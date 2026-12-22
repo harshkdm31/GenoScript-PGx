@@ -7,9 +7,23 @@ from typing import Any
 from src.drugs.drug_data import lookup_drug
 from src.genoscript.config import PROJECT_ROOT
 from src.gemini.client import explanation_status
+from src.pgx.diplotypes import translate_diplotype
 from src.pgx.guidelines import get_guideline_records
 from src.pgx.knowledge import load_local_evidence
 from src.rag.retriever import retrieve_evidence
+
+
+def _translate_genotype(gene: str, genotype: str, project_root: str | Path) -> dict[str, Any]:
+    """Run the deterministic source-table lookup; never raise into the request."""
+    try:
+        return translate_diplotype(gene, genotype, project_root=project_root)
+    except (FileNotFoundError, ValueError, KeyError) as exc:
+        return {
+            "gene": (gene or "").strip().upper(), "input": genotype, "status": "table_unavailable",
+            "matched_diplotype": None, "allele_order_swapped": False, "activity_score": None,
+            "phenotype": None, "ehr_priority": None, "source": None,
+            "message": f"The diplotype source table could not be loaded ({type(exc).__name__}); no phenotype is inferred.",
+        }
 
 
 def interpret_request(
@@ -30,8 +44,31 @@ def interpret_request(
     )
     patient_data_provided = bool((genotype and genotype.strip()) or (phenotype and phenotype.strip()))
     patient_status = "indeterminate" if patient_data_provided else "not_assessed"
-    if patient_data_provided:
-        interpretation = "Patient genetic information was provided but is not translated by this system; review the source evidence with a clinician."
+    diplotype_result = _translate_genotype(gene, genotype, project_root) if genotype and genotype.strip() else None
+    extra_uncertainties: list[str] = []
+    if diplotype_result and diplotype_result["status"] == "mapped":
+        patient_status = "phenotype_translated"
+        source = diplotype_result["source"]
+        interpretation = (
+            f"The ClinPGx/CPIC diplotype table assigns {diplotype_result['gene']} {diplotype_result['matched_diplotype']} "
+            f"to '{diplotype_result['phenotype']}' (activity score as written in the source: {diplotype_result['activity_score']}; "
+            f"{source['source_file']}, row {source['source_row_number']}). This is a source-table phenotype lookup only: "
+            "no dose or drug-selection recommendation is made. Review the drug-specific guideline evidence with a clinician."
+        )
+        if diplotype_result["allele_order_swapped"]:
+            extra_uncertainties.append("The diplotype was matched with the alleles in the order the source table lists them.")
+        if phenotype and phenotype.strip() and phenotype.strip().lower() not in diplotype_result["phenotype"].lower():
+            extra_uncertainties.append(
+                f"The supplied phenotype '{phenotype.strip()}' differs from the source-table phenotype for this diplotype; "
+                "the source-table value is shown and the discrepancy needs clinical review."
+            )
+    elif diplotype_result:
+        interpretation = (
+            f"Patient genetic information was provided but not translated: {diplotype_result['message']} "
+            "Review the source evidence with a clinician."
+        )
+    elif patient_data_provided:
+        interpretation = "A phenotype was supplied without a genotype; it is retained as user input and not verified. Review the source evidence with a clinician."
     elif evidence["status"] == "supported":
         interpretation = "Reference gene-drug evidence is available. No patient-specific phenotype or dosing conclusion was assessed."
     elif evidence["status"] == "indeterminate":
@@ -53,7 +90,8 @@ def interpret_request(
         "guideline_status": guidelines["status"],
         "retrieval_method": evidence["retrieval_method"],
         "retrieved_record_count": evidence["retrieved_record_count"],
-        "uncertainties": evidence["uncertainties"],
+        "diplotype_translation": diplotype_result,
+        "uncertainties": [*evidence["uncertainties"], *extra_uncertainties],
         "disclaimer": evidence["disclaimer"],
         "evidence_trusted": evidence_trusted,
     }
