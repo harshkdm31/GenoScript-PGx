@@ -64,9 +64,44 @@ def _pipeline(model: str, n_features: int, *, seed: int = RANDOM_SEED) -> Pipeli
             random_state=seed,
             n_jobs=-1,
         )))
+    elif model == "xgboost":
+        from xgboost import XGBRegressor
+
+        # Fixed, conservative settings chosen before seeing holdout results:
+        # shallow trees, small learning rate and row/column subsampling to limit
+        # overfitting on ~240 training cell lines. No tuning is done on the test set.
+        steps.append(("regressor", XGBRegressor(
+            n_estimators=300,
+            max_depth=3,
+            learning_rate=0.05,
+            subsample=0.8,
+            colsample_bytree=0.8,
+            min_child_weight=3,
+            reg_lambda=1.0,
+            objective="reg:squarederror",
+            random_state=seed,
+            n_jobs=1,
+        )))
     else:
-        raise ValueError("model must be 'ridge' or 'random_forest'")
+        raise ValueError("model must be 'ridge', 'random_forest' or 'xgboost'")
     return Pipeline(steps)
+
+
+def available_models() -> tuple[tuple[str, ...], dict[str, str]]:
+    """Return the candidate models to train and any optional model that was skipped.
+
+    Ridge and Random Forest are always trained. XGBoost is an optional third
+    comparison model and is skipped (and recorded as skipped) if not installed.
+    """
+    names: list[str] = ["ridge", "random_forest"]
+    skipped: dict[str, str] = {}
+    try:
+        import xgboost  # noqa: F401
+    except ImportError:
+        skipped["xgboost"] = "xgboost is not installed; install it with `pip install xgboost` to add this comparison."
+    else:
+        names.append("xgboost")
+    return tuple(names), skipped
 
 
 def _regression_metrics(actual: np.ndarray, predicted: np.ndarray) -> dict[str, float]:
@@ -103,7 +138,7 @@ def train_regression_data(
     cv_splits: int = 5,
     shap_enabled: bool = True,
 ) -> dict[str, Any]:
-    """Fit two candidate regressors with group-isolated holdout and CV.
+    """Fit the candidate regressors with group-isolated holdout and CV.
 
     This entry point accepts a pre-defined feature table for unit testing and
     reproducible research. The CLI uses only the validated GDSC loader below.
@@ -136,7 +171,8 @@ def train_regression_data(
     model_pipelines: dict[str, Pipeline] = {}
     evaluation: dict[str, Any] = {}
     started = time.perf_counter()
-    for name in ("ridge", "random_forest"):
+    model_names, skipped_models = available_models()
+    for name in model_names:
         estimator = _pipeline(name, features.shape[1])
         cv_result = cross_validate(
             estimator, X_train, y_train,
@@ -199,6 +235,7 @@ def train_regression_data(
         "test_strategy": "80/20 GroupShuffleSplit, grouped by Sanger model ID; held-out test used once after CV",
         "random_seed": RANDOM_SEED,
         "evaluation": evaluation,
+        "skipped_models": skipped_models,
         "shap": {
             "method": "TreeSHAP for the fitted RandomForestRegressor",
             "summary": shap_result["summary"],
@@ -245,6 +282,7 @@ def train_regression_data(
         "cv_folds": folds,
         "random_seed": RANDOM_SEED,
         "evaluation": evaluation,
+        "skipped_models": skipped_models,
         "shap_plot": SHAP_PLOT_NAME if shap_enabled else None,
         "limitations": run_metadata["limitations"],
     }

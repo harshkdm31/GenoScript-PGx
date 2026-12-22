@@ -3,11 +3,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 import streamlit as st
+
+ROOT = Path(__file__).resolve().parents[1]
+# `streamlit run app/streamlit_app.py` puts app/ (not the project root) on sys.path,
+# so the project root must be added before importing the `src` package.
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from src.pgx.knowledge import load_local_evidence
 from src.recommendation.engine import interpret_request
@@ -15,7 +22,6 @@ from src.gemini.client import explain_evidence, explanation_status
 from src.explainability.shap_explainer import explain_evidence_contributions, explain_prediction
 from src.models.registry import get_model_status, load_registered_model
 
-ROOT = Path(__file__).resolve().parents[1]
 CUSTOM_OPTION = "Other / enter manually"
 PAGE_SIZE = 20
 
@@ -266,7 +272,7 @@ def _render_overview(records: list[dict[str, Any]]) -> None:
         st.markdown("**Use**")
         st.write("Reference evidence only. Clinician review is required.")
         st.markdown("**Status**")
-        st.write("Evidence retrieval active · patient-specific translation unavailable")
+        st.write("Evidence retrieval active · diplotype-to-phenotype lookup available for CYP2C9, CYP2C19 and CYP2D6")
 
 
 def _render_analysis(records: list[dict[str, Any]], uploaded: Any) -> None:
@@ -423,13 +429,14 @@ def _render_ml_model_analysis() -> None:
     st.write(f"**Task:** estimate GDSC2 in-vitro {metadata['target']} for {dataset['drug']} from matched baseline Sanger RNA-seq in cancer cell lines.")
     st.caption(f"{dataset['observations']} unique cell models; {dataset['input_features']:,} original gene features; {metadata['train_observations']} training and {metadata['test_observations']} held-out cell lines; {metadata['cv_folds']}-fold grouped cross-validation.")
     st.caption("Preprocessing and feature selection were fitted inside training folds. Entire Sanger model IDs were held out together.")
-    selected_model = st.selectbox("Selected model", ["ridge", "random_forest"], format_func=lambda value: "Ridge regression" if value == "ridge" else "Random Forest")
+    model_labels = {"ridge": "Ridge regression", "random_forest": "Random Forest", "xgboost": "XGBoost"}
+    selected_model = st.selectbox("Selected model", list(metadata["evaluation"]), format_func=lambda value: model_labels.get(value, value))
     selected_report = metadata["evaluation"][selected_model]
     st.write(f"**Selected model holdout:** MAE {selected_report['test']['mae']:.3f}; RMSE {selected_report['test']['rmse']:.3f}; R2 {selected_report['test']['r2']:.3f}.")
     comparison = []
     for name, report in metadata["evaluation"].items():
         comparison.append({
-            "Model": "Ridge regression" if name == "ridge" else "Random Forest",
+            "Model": model_labels.get(name, name),
             "CV MAE (mean +/- SD)": f"{report['cv']['mae']['mean']:.3f} +/- {report['cv']['mae']['std']:.3f}",
             "CV RMSE (mean +/- SD)": f"{report['cv']['rmse']['mean']:.3f} +/- {report['cv']['rmse']['std']:.3f}",
             "CV R2 (mean +/- SD)": f"{report['cv']['r2']['mean']:.3f} +/- {report['cv']['r2']['std']:.3f}",
@@ -455,8 +462,10 @@ def _render_ml_model_analysis() -> None:
             st.write(f"**Observed assay LN_IC50:** {detail['actual_ln_ic50']:.3f} - **Random Forest estimate:** {detail['predicted_ln_ic50']:.3f}")
             table = pd.DataFrame(detail["contributions"]).rename(columns={"feature": "Gene feature", "shap_value": "SHAP contribution", "feature_value": "Transformed expression"})
             st.dataframe(table, use_container_width=True, hide_index=True)
-    elif selected_model == "ridge":
-        st.info("This version registers TreeSHAP for Random Forest. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    elif selected_model != "random_forest":
+        st.info("TreeSHAP is registered for the Random Forest model. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    for name, reason in metadata.get("skipped_models", {}).items():
+        st.caption(f"{model_labels.get(name, name)} was not trained in this run: {reason}")
     st.markdown("#### Data and limitations")
     st.write("GDSC2 fitted dose-response and Cell Model Passports Sanger RNA-seq FPKM are joined by Sanger model ID. One row represents a cancer cell line measured against Cisplatin; repeated response curves per model are median-aggregated. GDSC permits research and educational use under the Sanger data-use policy; this app does not redistribute its files.")
     for limitation in metadata.get("limitations", []):
@@ -476,14 +485,17 @@ st.markdown("""
 <style>
     :root {
         color-scheme: light;
-        --gs-pale-green: #E2FCD6;
-        --gs-teal: #14967F;
-        --gs-deep-blue: #095D7E;
-        --gs-pale-cyan: #CCECEE;
-        --gs-icy-blue: #F1F9FF;
-        --gs-body: #173746;
-        --gs-muted: #496572;
-        --gs-border: #AFCBD3;
+        --gs-pale-green: #E7F2EC;
+        --gs-teal: #176B70;
+        --gs-deep-blue: #17364D;
+        --gs-pale-cyan: #EAF0F4;
+        --gs-icy-blue: #F4F7FA;
+        --gs-body: #263746;
+        --gs-muted: #526779;
+        --gs-border: #DCE5EA;
+        --gs-success: #287A5B;
+        --gs-warning: #A66A12;
+        --gs-error: #B54747;
     }
     html, body, [data-testid="stAppViewContainer"], .stApp {
         background-color: var(--gs-icy-blue) !important;
@@ -507,9 +519,17 @@ st.markdown("""
     }
     .stApp input::placeholder, .stApp textarea::placeholder { color: var(--gs-muted) !important; opacity: 1; }
     .stApp [data-baseweb="select"] *, .stApp [role="option"] { color: var(--gs-body) !important; }
-    .stApp [data-testid="stBaseButton-primary"] { background-color: var(--gs-teal) !important; border-color: var(--gs-teal) !important; color: #FFFFFF !important; }
-    .stApp [data-testid="stBaseButton-primary"] * { color: #FFFFFF !important; font-size: 19px; font-weight: 700; }
-    .stApp [data-testid="stBaseButton-primary"]:hover { background-color: var(--gs-deep-blue) !important; border-color: var(--gs-deep-blue) !important; }
+    /* Streamlit names form submit buttons differently from ordinary buttons,
+       so both testid prefixes and the older kind="primary" attribute are covered. */
+    .stApp [data-testid^="stBaseButton-primary"], .stApp [data-testid="stFormSubmitButton"] button, .stApp button[kind="primary"], .stApp button[kind="primaryFormSubmit"] {
+        background-color: var(--gs-teal) !important; border-color: var(--gs-teal) !important; color: #FFFFFF !important;
+    }
+    .stApp [data-testid^="stBaseButton-primary"] *, .stApp [data-testid="stFormSubmitButton"] button *, .stApp button[kind="primary"] *, .stApp button[kind="primaryFormSubmit"] * {
+        color: #FFFFFF !important; font-size: 16px; font-weight: 600;
+    }
+    .stApp [data-testid^="stBaseButton-primary"]:hover, .stApp [data-testid="stFormSubmitButton"] button:hover, .stApp button[kind="primary"]:hover, .stApp button[kind="primaryFormSubmit"]:hover {
+        background-color: var(--gs-deep-blue) !important; border-color: var(--gs-deep-blue) !important;
+    }
     .stApp button:disabled { background-color: var(--gs-pale-cyan) !important; color: var(--gs-muted) !important; opacity: 1; }
     .stApp [data-testid="stRadio"] label:has(input:checked) { color: var(--gs-deep-blue) !important; font-weight: 700; }
     .stApp [data-testid="stRadio"] label:has(input:checked) > div:first-child { border-color: var(--gs-deep-blue) !important; }
@@ -521,7 +541,7 @@ st.markdown("""
     .stApp [data-testid="stTabs"] button[aria-selected="true"] { color: var(--gs-deep-blue) !important; border-bottom-color: var(--gs-teal) !important; }
     .stApp a { color: var(--gs-deep-blue); }
     .gs-status { background-color: var(--gs-pale-cyan); color: var(--gs-body); border-left: 4px solid var(--gs-deep-blue); padding: 0.65rem 0.85rem; margin: 0.25rem 0 0.9rem; }
-    .gs-positive { background-color: var(--gs-pale-green); border-left-color: var(--gs-teal); }
+    .gs-positive { background-color: var(--gs-pale-green); border-left-color: var(--gs-success); }
 </style>
 """, unsafe_allow_html=True)
 

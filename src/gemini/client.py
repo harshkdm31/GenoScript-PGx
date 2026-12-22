@@ -140,7 +140,11 @@ def _http_failure(response: Any, *, model: str, api_key: str | None = None) -> d
         model, status_code, provider_status[:80], safe_message,
     )
     message = provider_message.casefold()
-    if status_code in {401, 403}:
+    details = error.get("details", []) if isinstance(error, dict) else []
+    reasons = {str(item.get("reason", "")) for item in details if isinstance(item, dict)}
+    # The Gemini API reports an invalid key as HTTP 400 INVALID_ARGUMENT with
+    # reason API_KEY_INVALID, so it must be checked before the generic 400 case.
+    if status_code in {401, 403} or "API_KEY_INVALID" in reasons or "api key not valid" in message:
         return _failure("authentication_error", "Gemini authentication failed. Check that GEMINI_API_KEY is valid and has Gemini API access.", model=model, http_status=status_code)
     if status_code == 404 or (status_code == 400 and "model" in message and any(term in message for term in ("not found", "unsupported", "invalid"))):
         return _failure("invalid_model", "The configured Gemini model was not found or does not support this request. Check GEMINI_MODEL.", model=model, http_status=status_code)
@@ -330,3 +334,52 @@ def explain_evidence(
         "claims": claims,
         "text": "Gemini selected these source facts. Each displayed statement uses a value checked against its cited local ClinPGx record. This does not interpret genotype or recommend treatment.",
     }
+
+
+def list_generate_models(*, api_key: str | None = None, request_fn: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """List model IDs that this API key can call with generateContent.
+
+    Model names shown in the Gemini app are not necessarily API model IDs, so
+    this is the reliable way to choose a value for ``GEMINI_MODEL``.
+    """
+    key = (api_key or get_api_key("GEMINI_API_KEY") or "").strip()
+    if not key:
+        return {"available": False, "reason": "GEMINI_API_KEY is not set in the root .env file or environment.", "models": []}
+    models: list[str] = []
+    page_token = None
+    try:
+        while True:
+            params = {"pageSize": 100, **({"pageToken": page_token} if page_token else {})}
+            response = (request_fn or requests.get)(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": key}, params=params, timeout=20,
+            )
+            if int(getattr(response, "status_code", 0) or 0) != 200:
+                failure = _http_failure(response, model="(list models)", api_key=key)
+                return {"available": False, "reason": failure["reason"], "models": []}
+            body = response.json()
+            for item in body.get("models", []):
+                if "generateContent" in item.get("supportedGenerationMethods", []):
+                    models.append(str(item.get("name", "")).removeprefix("models/"))
+            page_token = body.get("nextPageToken")
+            if not page_token:
+                break
+    except requests.RequestException as exc:
+        return {"available": False, "reason": f"Could not reach the Gemini API ({type(exc).__name__}).", "models": []}
+    return {"available": True, "reason": None, "models": sorted(set(models)), "configured_model": GEMINI_MODEL}
+
+
+if __name__ == "__main__":  # pragma: no cover - manual setup helper
+    import sys
+
+    if "--list-models" not in sys.argv:
+        print("Usage: python -m src.gemini.client --list-models")
+        raise SystemExit(2)
+    listing = list_generate_models()
+    if not listing["available"]:
+        print("Unavailable:", listing["reason"])
+        raise SystemExit(1)
+    print("Configured GEMINI_MODEL:", listing["configured_model"])
+    print("In list:", "yes" if listing["configured_model"] in listing["models"] else "NO - set GEMINI_MODEL in .env to one below")
+    print(*listing["models"], sep="\n")
+
