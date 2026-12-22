@@ -356,3 +356,39 @@ def test_evidence_contribution_explanation_lists_source_records_without_scores()
     assert explanation["method"] == "Deterministic evidence contribution (not SHAP)"
     assert explanation["annotation_groups"][0]["records"][0]["clinpgx_id"] == "PA-1"
     assert "patient-specific predictions" in explanation["explanation"]
+
+
+class _FakeHTTP:
+    def __init__(self, status_code, body):
+        self.status_code = status_code
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+def test_gemini_invalid_key_400_is_reported_as_authentication_error():
+    from src.gemini.client import _http_failure
+
+    response = _FakeHTTP(400, {"error": {"status": "INVALID_ARGUMENT", "message": "API key not valid. Please pass a valid API key.",
+                                         "details": [{"reason": "API_KEY_INVALID"}]}})
+    assert _http_failure(response, model="gemini-3.8-flash")["status"] == "authentication_error"
+
+
+def test_gemini_model_listing_keeps_only_generate_content_models():
+    from src.gemini.client import list_generate_models
+
+    body = {"models": [
+        {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]},
+        {"name": "models/text-embedding-005", "supportedGenerationMethods": ["embedContent"]},
+    ]}
+    listing = list_generate_models(api_key="test-key", request_fn=lambda *a, **k: _FakeHTTP(200, body))
+    assert listing["available"] is True
+    assert listing["models"] == ["gemini-3.8-flash"]
+
+
+def test_gemini_model_listing_without_key_is_unavailable(monkeypatch):
+    from src.gemini import client
+
+    monkeypatch.setattr(client, "get_api_key", lambda name: None)
+    assert client.list_generate_models()["available"] is False
