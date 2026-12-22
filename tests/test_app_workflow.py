@@ -17,10 +17,10 @@ def test_streamlit_theme_uses_the_requested_medical_palette_and_light_mode():
     text = config.read_text(encoding="utf-8")
     for setting in (
         'base = "light"',
-        'primaryColor = "#14967F"',
-        'backgroundColor = "#F1F9FF"',
-        'secondaryBackgroundColor = "#CCECEE"',
-        'textColor = "#173746"',
+        'primaryColor = "#176B70"',
+        'backgroundColor = "#F4F7FA"',
+        'secondaryBackgroundColor = "#EAF0F4"',
+        'textColor = "#263746"',
     ):
         assert setting in text
 
