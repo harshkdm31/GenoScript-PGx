@@ -57,7 +57,7 @@ def test_prediction_route_reports_registry_status():
     assert isinstance(status["available"], bool)
     if status["available"]:
         assert status["model_version"] == "gdsc-cisplatin-v1"
-        assert set(status["evaluation"]) == {"ridge", "random_forest"}
+        assert {"ridge", "random_forest"} <= set(status["evaluation"])
     else:
         assert status["reason"]
 

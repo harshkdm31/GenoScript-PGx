@@ -3,6 +3,8 @@ import csv
 import io
 import zipfile
 
+import importlib.util
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -83,7 +85,10 @@ def test_training_persistence_metrics_prediction_and_shap_use_unit_fixture(tmp_p
     trained = train_regression_data(X, y, groups, metadata={"dataset": "unit fixture"}, project_root=tmp_path, cv_splits=3)
     status = get_model_status(tmp_path)
     assert status["available"] is True
-    assert set(trained["bundle"]["models"]) == {"ridge", "random_forest"}
+    expected = {"ridge", "random_forest"} | ({"xgboost"} if importlib.util.find_spec("xgboost") else set())
+    assert set(trained["bundle"]["models"]) == expected
+    assert set(trained["registry"]["evaluation"]) == expected
+    assert ("xgboost" in trained["registry"]["skipped_models"]) is ("xgboost" not in expected)
     assert trained["registry"]["test_observations"] > 0
     assert all(set(item) == {"cv", "test"} for item in trained["registry"]["evaluation"].values())
     assert trained["bundle"]["metadata"]["shap"]["summary"]
