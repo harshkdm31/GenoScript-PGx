@@ -38,9 +38,12 @@ def interpret_request(
         gene, drug, genotype=genotype, phenotype=phenotype, records=corpus,
         project_root=project_root, include_local_relationships=include_local_relationships,
     )
+    # The retrieval above already matched this gene and drug over the corpus,
+    # so the guideline lookup reuses that result instead of scanning it again.
     guidelines = get_guideline_records(
         gene, drug, evidence=corpus,
         project_root=project_root,
+        matched_evidence=evidence,
     )
     patient_data_provided = bool((genotype and genotype.strip()) or (phenotype and phenotype.strip()))
     patient_status = "indeterminate" if patient_data_provided else "not_assessed"
