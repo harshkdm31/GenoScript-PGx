@@ -1,3 +1,9 @@
+import os
+import pytest
+
+if os.getenv("RUN_CLINPGX_INTEGRATION") != "1":
+    pytest.skip("Live ClinPGx API integration; set RUN_CLINPGX_INTEGRATION=1 to enable.", allow_module_level=True)
+
 from src.pgx.clinpgx_client import ClinPGxClient
 
 

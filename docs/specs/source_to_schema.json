@@ -1,0 +1,42 @@
+{
+  "spec_version": "1.0",
+  "policy": {
+    "preserve_raw_source": true,
+    "ids_are_strings": true,
+    "infer_clinical_relationships_from_free_text": false,
+    "allow_aggregate_study_statistics_as_patient_rows": false,
+    "preserve_source_missing_tokens": ["", "n/a", "--", "unknown", "indeterminate"],
+    "keep_boolean_false_distinct_from_missing": true,
+    "keep_numeric_zero_distinct_from_missing": true
+  },
+  "entities": {
+    "gene": {"source": "genes.tsv", "primary_key": "Accession Id", "notes": "Gene reference records only."},
+    "variant": {"source": "variants.tsv", "primary_key": "Accession Id", "foreign_keys": ["Gene ID"], "notes": "Some rows have missing gene identifiers; report, do not invent links."},
+    "chemical": {"source": "chemicals.tsv", "primary_key": "Accession Id", "notes": "Broader chemical catalogue."},
+    "drug": {"source": "drugs.tsv", "primary_key": "Accession Id", "notes": "Drug-oriented subset; retain separately from chemicals."},
+    "phenotype": {"source": "phenotypes.tsv", "primary_key": "Accession Id", "notes": "Display names may repeat; use source IDs for identity."},
+    "relationship": {"source": "relationships.tsv", "primary_key": null, "natural_key": ["Obj1 Id", "Obj1 Type", "Relationship", "Obj2 Id", "Obj2 Type"], "notes": "Do not assume natural key uniqueness. Preserve source row and association/PK/PD/PMID fields."},
+    "occurrence": {"source": "occurrences.tsv", "primary_key": null, "notes": "Source-object occurrence/link table; duplicate rows are audit findings, not silently discarded."},
+    "variant_annotation": {"sources": ["var_drug_ann.tsv", "var_pheno_ann.tsv", "var_fa_ann.tsv"], "primary_key": "Accession Id", "notes": "Keep subtype identity; do not treat annotation records as patient-level outcomes."},
+    "summary_annotation": {"source": "summary_annotations.tsv", "primary_key": "Accession Id", "children": ["summary_ann_alleles.tsv", "summary_ann_evidence.tsv", "summary_ann_history.tsv"], "notes": "Join child records through the source parent annotation ID; preserve one-to-many relationships."},
+    "study_parameter": {"source": "study_parameters.tsv", "primary_key": "Annotation ID", "notes": "Study-level aggregate metadata/statistics; not participant-level data."},
+    "drug_label": {"source": "drugLabels.tsv", "primary_key": "Accession Id", "bridge_source": "drugLabels.byGene.tsv", "notes": "Normalize gene-to-label index as a bridge relation."},
+    "guideline_pair_index": {"sources": ["cpic-genes-drugs.tsv", "pharmgkb-gene-drug-pairs-2026-10-12.tsv"], "primary_key": null, "notes": "Complementary lists; retain source provenance and do not merge based on gene/drug display strings alone."},
+    "pharmacogene_reference": {"sources": ["CYP2C9 pharmacogene workbooks", "CYP2C19 pharmacogene workbooks", "CYP2D6 pharmacogene workbooks", "CYP3A5 pharmacogene workbooks"], "primary_key": "source-specific allele/diplotype key", "notes": "Parse by worksheet role; retain original matrix and worksheet metadata."}
+  },
+  "workbook_rules": {
+    "parse_all_worksheets": true,
+    "preserve_notes_methods_change_logs": true,
+    "do_not_assume_first_row_is_header": true,
+    "do_not_flatten_transposed_matrices_without_explicit_parser": true,
+    "retain_raw_excel_serial_dates": true,
+    "source_genes_seen_in_supplied_workbooks": ["CYP2C9", "CYP2C19", "CYP2D6", "CYP3A5"],
+    "cyp3a4": "No CYP3A4-specific pharmacogene workbook was present in the audited supplied collection. Keep CYP3A4 in gene/annotation reference data where present; do not infer allele-function or diplotype mappings from CYP3A5 or other genes."
+  },
+  "ml_eligibility": {
+    "curated_reference_tables": false,
+    "guidelines_and_labels": false,
+    "study_parameters_aggregate_statistics": false,
+    "requires": ["participant_or_sample_level_genotype_or_derived_features", "drug_exposure", "measured_clinical_outcome", "documented_cohort_and_label_definition"]
+  }
+}
