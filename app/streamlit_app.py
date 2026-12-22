@@ -74,6 +74,12 @@ def _status_label(value: str) -> str:
         "indeterminate": "Evidence is indeterminate",
         "unsupported": "No matching record in this dataset",
         "not_assessed": "Not assessed",
+        "phenotype_translated": "Phenotype from source table",
+        "mapped": "Mapped in source table",
+        "not_in_table": "Not listed in source table",
+        "invalid_format": "Not a star-allele diplotype",
+        "unsupported_gene": "No diplotype table for this gene",
+        "table_unavailable": "Source table unavailable",
         "available": "Available",
         "unavailable": "Unavailable",
     }.get(value, value.replace("_", " ").capitalize())
@@ -185,6 +191,29 @@ def _render_guidelines(result: dict[str, Any]) -> None:
             st.json(record.get("raw") or {}, expanded=False)
 
 
+def _render_diplotype(translation: dict[str, Any] | None) -> None:
+    """Show the deterministic source-table lookup exactly as the source states it."""
+    if not translation:
+        return
+    st.markdown("**Genotype-to-phenotype lookup (ClinPGx/CPIC diplotype table)**")
+    status = translation.get("status") or "unknown"
+    rows = [
+        ("Lookup status", _status_label(status)),
+        ("Diplotype entered", _display_value(translation.get("input"))),
+        ("Matched source diplotype", _display_value(translation.get("matched_diplotype"))),
+        ("Source phenotype", _display_value(translation.get("phenotype"))),
+        ("Source activity score", _display_value(translation.get("activity_score"))),
+        ("Source EHR priority notation", _display_value(translation.get("ehr_priority"))),
+    ]
+    source = translation.get("source") or {}
+    if source:
+        rows.append(("Source", f"{source.get('source_file')} · sheet {source.get('sheet')} · row {source.get('source_row_number')}"))
+    st.table({"Field": [label for label, _ in rows], "Value": [value for _, value in rows]})
+    if status != "mapped":
+        st.caption(translation.get("message", ""))
+    st.caption("Lookup only: values are copied from the source table. No activity score is calculated and no dose is recommended.")
+
+
 def _render_result(result: dict[str, Any]) -> None:
     st.subheader("Analysis summary")
     if result["evidence_status"] == "supported":
@@ -209,6 +238,7 @@ def _render_result(result: dict[str, Any]) -> None:
     st.markdown("**Patient-specific information**")
     st.write(f"Genotype/star allele: {_display_value(result['genotype_provided'])} · Phenotype: {_display_value(result['phenotype_provided'])}")
     st.write(result["interpretation"])
+    _render_diplotype(result.get("diplotype_translation"))
     st.markdown("**Uncertainty and limitations**")
     for note in result["uncertainties"]:
         st.write(f"- {note}")
@@ -257,7 +287,7 @@ def _render_analysis(records: list[dict[str, Any]], uploaded: Any) -> None:
         default_drug = existing_drug if existing_drug in drug_options else "Select a drug"
         drug_choice = st.selectbox("Drug", drug_options, index=drug_options.index(default_drug), help="Choices are based on drugs represented in the loaded evidence bundle.")
         custom_drug = st.text_input("Or enter a drug name", placeholder="For a drug not listed above")
-        genotype = st.text_input("Genotype / star allele (optional)", placeholder="Enter if available; it will not be translated")
+        genotype = st.text_input("Genotype / star allele (optional)", placeholder="Star-allele diplotype, e.g. *1/*3 (CYP2C9, CYP2C19, CYP2D6 only)")
         phenotype = st.text_input("Phenotype (optional)", placeholder="Enter a known phenotype, if available")
         submitted = st.form_submit_button("Review evidence", type="primary")
     if submitted:
