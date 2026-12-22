@@ -24,7 +24,7 @@ def predict(
     except ModelUnavailableError as exc:
         return {"available": False, "status": "unavailable", "reason": str(exc), "prediction": None}
     if model_name not in bundle["models"]:
-        return {"available": False, "status": "invalid_model", "reason": "Select a registered model: ridge or random_forest.", "prediction": None}
+        return {"available": False, "status": "invalid_model", "reason": "Select a registered model: " + ", ".join(sorted(bundle["models"])) + ".", "prediction": None}
     feature_names = bundle["feature_names"]
     if set(features) != set(feature_names):
         missing = len(set(feature_names) - set(features))
