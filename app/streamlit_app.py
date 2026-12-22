@@ -423,13 +423,14 @@ def _render_ml_model_analysis() -> None:
     st.write(f"**Task:** estimate GDSC2 in-vitro {metadata['target']} for {dataset['drug']} from matched baseline Sanger RNA-seq in cancer cell lines.")
     st.caption(f"{dataset['observations']} unique cell models; {dataset['input_features']:,} original gene features; {metadata['train_observations']} training and {metadata['test_observations']} held-out cell lines; {metadata['cv_folds']}-fold grouped cross-validation.")
     st.caption("Preprocessing and feature selection were fitted inside training folds. Entire Sanger model IDs were held out together.")
-    selected_model = st.selectbox("Selected model", ["ridge", "random_forest"], format_func=lambda value: "Ridge regression" if value == "ridge" else "Random Forest")
+    model_labels = {"ridge": "Ridge regression", "random_forest": "Random Forest", "xgboost": "XGBoost"}
+    selected_model = st.selectbox("Selected model", list(metadata["evaluation"]), format_func=lambda value: model_labels.get(value, value))
     selected_report = metadata["evaluation"][selected_model]
     st.write(f"**Selected model holdout:** MAE {selected_report['test']['mae']:.3f}; RMSE {selected_report['test']['rmse']:.3f}; R2 {selected_report['test']['r2']:.3f}.")
     comparison = []
     for name, report in metadata["evaluation"].items():
         comparison.append({
-            "Model": "Ridge regression" if name == "ridge" else "Random Forest",
+            "Model": model_labels.get(name, name),
             "CV MAE (mean +/- SD)": f"{report['cv']['mae']['mean']:.3f} +/- {report['cv']['mae']['std']:.3f}",
             "CV RMSE (mean +/- SD)": f"{report['cv']['rmse']['mean']:.3f} +/- {report['cv']['rmse']['std']:.3f}",
             "CV R2 (mean +/- SD)": f"{report['cv']['r2']['mean']:.3f} +/- {report['cv']['r2']['std']:.3f}",
@@ -455,8 +456,10 @@ def _render_ml_model_analysis() -> None:
             st.write(f"**Observed assay LN_IC50:** {detail['actual_ln_ic50']:.3f} - **Random Forest estimate:** {detail['predicted_ln_ic50']:.3f}")
             table = pd.DataFrame(detail["contributions"]).rename(columns={"feature": "Gene feature", "shap_value": "SHAP contribution", "feature_value": "Transformed expression"})
             st.dataframe(table, use_container_width=True, hide_index=True)
-    elif selected_model == "ridge":
-        st.info("This version registers TreeSHAP for Random Forest. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    elif selected_model != "random_forest":
+        st.info("TreeSHAP is registered for the Random Forest model. Select Random Forest for its SHAP summary and held-out cell-line explanation.")
+    for name, reason in metadata.get("skipped_models", {}).items():
+        st.caption(f"{model_labels.get(name, name)} was not trained in this run: {reason}")
     st.markdown("#### Data and limitations")
     st.write("GDSC2 fitted dose-response and Cell Model Passports Sanger RNA-seq FPKM are joined by Sanger model ID. One row represents a cancer cell line measured against Cisplatin; repeated response curves per model are median-aggregated. GDSC permits research and educational use under the Sanger data-use policy; this app does not redistribute its files.")
     for limitation in metadata.get("limitations", []):
