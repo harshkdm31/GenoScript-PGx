@@ -49,11 +49,16 @@ def test_unmatched_and_genotype_cases_are_explicitly_indeterminate():
     assert with_genotype["genotype_provided"] == "*1/*2"
 
 
-def test_prediction_route_reports_unavailable_model():
+def test_prediction_route_reports_registry_status():
     response = client.get("/api/v1/prediction/status")
     assert response.status_code == 200
-    assert response.json()["available"] is False
-    assert "patient-level" in response.json()["reason"]
+    status = response.json()
+    assert isinstance(status["available"], bool)
+    if status["available"]:
+        assert status["model_version"] == "gdsc-cisplatin-v1"
+        assert set(status["evaluation"]) == {"ridge", "random_forest"}
+    else:
+        assert status["reason"]
 
 
 class FakeResponse:

@@ -70,5 +70,15 @@ class DrugSearchResponse(BaseModel):
 
 class PredictionStatus(BaseModel):
     available: bool = False
-    status: Literal["unavailable"] = "unavailable"
-    reason: str = "No validated model and suitable patient-level training dataset are registered."
+    status: Literal["available", "unavailable"] = "unavailable"
+    reason: str | None = "No research cell-line model is registered."
+    model_version: str | None = None
+    dataset: dict[str, Any] | None = None
+    target: str | None = None
+    observations: int | None = None
+    feature_count: int | None = None
+    train_observations: int | None = None
+    test_observations: int | None = None
+    evaluation: dict[str, Any] = Field(default_factory=dict)
+    shap_plot: str | None = None
+    limitations: list[str] = Field(default_factory=list)
