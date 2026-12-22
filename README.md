@@ -59,15 +59,17 @@ The manifest documents that CYP3A4-specific pharmacogene mappings were not suppl
 
 **Preprocessing and split:** non-finite expression values become missing; negative FPKM values are treated as missing; expression is log1p transformed; median imputation, univariate `f_regression` feature ranking, and scaling for Ridge are all fitted within each training fold. Up to 30 features are selected inside each fold. An 80/20 `GroupShuffleSplit` holds out complete Sanger model IDs. Five-fold `GroupKFold` cross-validation is performed only on the training partition. Hyperparameters are fixed conservatively (Ridge alpha 10; Random Forest 250 trees, max depth 6, min leaf size 4, seed 42). There is no patient or study leakage across this split because the task has only one row per cell line after aggregation.
 
-**Actual results from the recorded run (61 held-out cell lines):**
+**Actual results from the recorded run of 23 December 2026 (61 held-out cell lines).** All three rows come from one run of `python -m src.models.train`; the registry written by that run is `data/processed/gdsc-cisplatin-v1-registry.json`.
 
 | Model | CV MAE (mean +/- SD) | CV RMSE (mean +/- SD) | CV R2 (mean +/- SD) | Holdout MAE | Holdout RMSE | Holdout R2 |
 |---|---:|---:|---:|---:|---:|---:|
 | Ridge regression | 1.167 +/- 0.066 | 1.408 +/- 0.106 | 0.299 +/- 0.086 | 1.224 | 1.479 | 0.396 |
-| Random Forest regression | 1.113 +/- 0.065 | 1.362 +/- 0.088 | 0.344 +/- 0.063 | 1.204 | 1.491 | 0.386 |
+| Random Forest regression | 1.113 +/- 0.065 | 1.362 +/- 0.088 | 0.344 +/- 0.062 | 1.205 | 1.492 | 0.385 |
 | XGBoost regression | 1.145 +/- 0.044 | 1.389 +/- 0.038 | 0.317 +/- 0.057 | 1.245 | 1.526 | 0.357 |
 
-The Random Forest had lower mean cross-validation errors, while Ridge had slightly better held-out RMSE and R2; XGBoost (fixed settings: 300 trees, depth 3, learning rate 0.05, 0.8 row/column subsampling) did not outperform either on this split. No model is declared the overall winner. Ridge and Random Forest results were reproduced exactly on retraining. XGBoost is optional: if it is not installed it is skipped and recorded as skipped in the registry. Metrics are exploratory single-release cell-line results, not clinical performance.
+The Random Forest had lower mean cross-validation errors, while Ridge had slightly better held-out RMSE and R2; XGBoost (fixed settings: 300 trees, depth 3, learning rate 0.05, 0.8 row/column subsampling) did not outperform either on this split. No model is declared the overall winner. XGBoost is optional: if it is not installed it is skipped and recorded as skipped in the registry. Metrics are exploratory single-release cell-line results, not clinical performance.
+
+Retraining reproduces the Ridge figures to six decimal places. The Random Forest figures move in the fourth decimal (for example holdout MAE 1.204414 against 1.204665) across scikit-learn versions, even with the seed fixed, so the rounded values above can shift by 0.001. After running `python -m src.models.train` on your own machine, take the table above from your own registry file rather than assuming these exact values.
 
 **Explainability:** TreeSHAP is computed from the fitted Random Forest on held-out rows. The app shows a global SHAP summary plot and top signed contributions for a selected held-out model. These are model feature contributions, not causal claims and not ClinPGx evidence contributions. The saved model bundle and registry include the model version, training settings, source provenance, metrics, and artifact SHA-256. Predictions validate the exact registered expression feature set and are labeled as in-vitro LN_IC50 estimates.
 
